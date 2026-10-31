@@ -99,6 +99,6 @@ enum ExecutableSearch {
     static func displayName(for executable: URL, path: String?) -> String {
         let name = executable.lastPathComponent
         guard let found = find(name, path: path) else { return executable.path }
-        return found.resolvingSymlinksInPath().path == executable.resolvingSymlinksInPath().path ? name : executable.path
+        return FilePaths.canonical(found).path == FilePaths.canonical(executable).path ? name : executable.path
     }
 }

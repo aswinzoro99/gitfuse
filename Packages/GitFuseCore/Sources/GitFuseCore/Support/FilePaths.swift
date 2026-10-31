@@ -4,9 +4,9 @@ public enum FilePaths {
     /// The real path with symlinks resolved, as git reports it (`/private/var/…` for `/var/…`).
     ///
     /// `URL.resolvingSymlinksInPath()` strips `/private` from such paths, so it can't be compared with git's output.
-    /// Returns the standardized input when the path doesn't exist.
+    /// Returns the input unchanged when the path doesn't exist.
     public static func canonical(_ url: URL) -> URL {
-        guard let resolved = realpath(url.path, nil) else { return url.standardizedFileURL }
+        guard let resolved = realpath(url.path, nil) else { return url }
         defer { free(resolved) }
         return URL(filePath: String(cString: resolved), directoryHint: url.hasDirectoryPath ? .isDirectory : .inferFromPath)
     }
