@@ -1,10 +1,120 @@
+import AppKit
+import GitFuseCore
 import SwiftUI
 
 @main
 struct GitFuseApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    private let model = AppModel.shared
+
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        Window("Welcome to GitFuse", id: WindowID.welcome) {
+            WelcomeWindow()
+                .environment(model)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .windowBackgroundDragBehavior(.enabled)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.presented)
+        .commandsRemoved()
+
+        WindowGroup("Project", for: ProjectRef.self) { $ref in
+            ProjectWindowRoot(ref: ref)
+                .environment(model)
+        }
+        .defaultSize(width: 1100, height: 720)
+        .commands { AppCommands(model: model) }
+
+        Window("App Command Log", id: WindowID.appLog) {
+            AppLogWindow()
+                .environment(model)
+        }
+        .defaultSize(width: 920, height: 540)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+        .commandsRemoved()
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // NSApp exists from here on (not yet when the App struct is initialized).
+        AppearancePreference.current.apply()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        DebugHarness.startIfRequested()
+        #endif
+    }
+
+    /// Clicking the Dock icon with no windows open shows the welcome window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { AppModel.shared.showWelcome() }
+        return false
+    }
+}
+
+/// The app's own command log: commands that belong to no project (finding git, setup checks, folders that
+/// couldn't be opened, refreshing recent projects).
+private struct AppLogWindow: View {
+    @Environment(AppModel.self) private var appModel
+
+    var body: some View {
+        CommandLogPanel(model: appModel.appLogModel)
+            .frame(minWidth: 700, minHeight: 360)
+            .capturesWindowActions()
+            .onAppear { appModel.appLogModel.filter.showBackground = true }
+    }
+}
+
+private struct AppCommands: Commands {
+    let model: AppModel
+    @FocusedValue(\.projectSession) private var session
+    @FocusedBinding(\.commandLogVisible) private var commandLogVisible
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("Open…") { model.presentOpenPanel() }
+                .keyboardShortcut("o")
+            Menu("Open Recent") {
+                ForEach(model.recents) { project in
+                    Button(project.name) { model.open(project) }
+                        .disabled(project.isMissing)
+                }
+                Divider()
+                Button("Clear Menu") { model.clearRecents() }
+                    .disabled(model.recents.isEmpty)
+            }
+        }
+
+        CommandMenu("Project") {
+            Button(commandLogVisible == true ? "Hide Command Log" : "Show Command Log") {
+                commandLogVisible = !(commandLogVisible ?? true)
+            }
+            .keyboardShortcut("y", modifiers: [.command, .shift])
+            .disabled(commandLogVisible == nil)
+            Button("Show in Finder") {
+                if let session { NSWorkspace.shared.activateFileViewerSelecting([session.root]) }
+            }
+            .disabled(session == nil)
+            Button("Copy Path") {
+                if let session { Pasteboard.copy(session.root.path) }
+            }
+            .disabled(session == nil)
+            Divider()
+            ForEach(Array(model.orderedSessions.prefix(9).enumerated()), id: \.element.id) { index, project in
+                Button(project.name) { model.router.focus(project.id) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+            }
+        }
+
+        CommandGroup(before: .windowList) {
+            Button("Welcome to GitFuse") { model.showWelcome() }
+                .keyboardShortcut("1", modifiers: [.command, .shift])
+            Button("App Command Log") { model.showAppLog() }
+            Divider()
         }
     }
 }

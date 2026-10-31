@@ -1,0 +1,51 @@
+import AppKit
+import SwiftUI
+
+/// UserDefaults keys. Preferences live on this Mac only (never in the owner's repos).
+enum PreferenceKey {
+    static let didCompleteFirstLaunch = "didCompleteFirstLaunch"
+    static let showWelcomeOnLaunch = "showWelcomeOnLaunch"
+    static let appearance = "appearance"
+    /// Stored only in Phase 1; the menu bar popover arrives later.
+    static let showInMenuBar = "showInMenuBar"
+    /// Stored only in Phase 1; auto-fetch arrives with fetch/pull.
+    static let autoFetchEnabled = "autoFetchEnabled"
+    /// Absolute path of a git binary chosen instead of the login shell's.
+    static let gitPathOverride = "gitPathOverride"
+
+    static func registerDefaults() {
+        UserDefaults.standard.register(defaults: [
+            showWelcomeOnLaunch: true,
+            showInMenuBar: true,
+            autoFetchEnabled: true,
+            appearance: AppearancePreference.auto.rawValue,
+        ])
+    }
+}
+
+enum AppearancePreference: String, CaseIterable, Identifiable {
+    case auto, light, dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: "Auto"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    @MainActor
+    func apply() {
+        NSApp.appearance = switch self {
+        case .auto: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+
+    static var current: AppearancePreference {
+        AppearancePreference(rawValue: UserDefaults.standard.string(forKey: PreferenceKey.appearance) ?? "") ?? .auto
+    }
+}

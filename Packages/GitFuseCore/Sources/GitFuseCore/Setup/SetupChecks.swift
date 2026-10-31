@@ -98,3 +98,14 @@ public enum SetupChecks {
         }
     }
 }
+
+/// Fixes the owner can start from the setup screen. Each runs as a recorded command.
+public enum SetupActions {
+    /// Opens Apple's installer for the Command Line Tools (`xcode-select --install`). Exit 1 means already installed.
+    public static func installCommandLineTools(action: ActionContext) async -> CommandResult {
+        await RecordedExecution.runTool(
+            URL(filePath: "/usr/bin/xcode-select"), arguments: ["--install"],
+            environment: ProcessInfo.processInfo.environment, action: action, acceptedExitCodes: [0, 1]
+        )
+    }
+}

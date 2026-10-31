@@ -63,6 +63,14 @@ It is built for the owner's personal daily use first; monetization and public re
 - All tests through the Xcode scheme: `xcodebuild -project GitFuse.xcodeproj -scheme GitFuse -derivedDataPath build test`
 - Fixtures: `Scripts/make-fixtures.sh [dir]` (default `$TMPDIR/gitfuse-fixtures`); the working repo is
   `<dir>/work/android-app`.
+- Looking at the UI without screen-recording permission (Debug builds, `GitFuse/App/DebugHarness.swift`):
+  `open -n --env CFFIXED_USER_HOME=<scratch>/home --env GITFUSE_SNAPSHOT_DIR=<scratch>/shots
+  [--env GITFUSE_DEBUG_OPEN=<path>[:+<path>]] [--env GITFUSE_DEBUG_SHOW_SWITCHER=<project>]
+  build/Build/Products/Debug/GitFuse.app [--args -didCompleteFirstLaunch NO]`. The app writes a PNG of each window
+  every 1.5 s. `CFFIXED_USER_HOME` isolates Application Support but **not preferences** (they go through cfprefsd and
+  are shared with the owner's copy), so override preferences with `--args -key value` (read-only) instead of changing
+  them. Quit the test copy with `NSRunningApplication.terminate` for its pid (not `kill`), so its saved windows are
+  discarded. Liquid Glass (toolbar items, popover and alert backgrounds) doesn't render in these snapshots.
 
 ## Architecture rules (non-negotiable)
 

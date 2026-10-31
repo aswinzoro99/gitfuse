@@ -12,3 +12,6 @@ xcuserdata/
 # Swift Package Manager
 .build/
 .swiftpm/
+
+# LLVM coverage output from running instrumented binaries
+*.profraw

@@ -44,20 +44,20 @@
 			);
 			sourceTree = "<group>";
 		};
-		A1F000000000000000000003 /* Packages */ = {
-			isa = PBXGroup;
-			children = (
-				A1F0000000000000000000A2 /* GitFuseCore */,
-			);
-			path = Packages;
-			sourceTree = "<group>";
-		};
 		A1F000000000000000000002 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				A1F0000000000000000000A1 /* GitFuse.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		A1F000000000000000000003 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				A1F0000000000000000000A2 /* GitFuseCore */,
+			);
+			path = Packages;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
