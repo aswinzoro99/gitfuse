@@ -14,13 +14,15 @@ enum RecordedExecution {
         environment: [String: String],
         commandEnvironment: [String: String] = [:],
         action: ActionContext,
+        acceptedExitCodes: Set<Int32> = [0],
         redactOutput: (@Sendable (_ stdout: Data) -> String)? = nil,
         onOutput: (@Sendable (OutputChunk) -> Void)? = nil
     ) async -> CommandResult {
         var record = CommandRecord(
             action: action.action, executablePath: spec.executable.path, displayExecutable: displayExecutable,
             arguments: spec.arguments, directory: spec.directory.path, repository: repository,
-            commandClass: commandClass, environment: environment, commandEnvironment: commandEnvironment
+            commandClass: commandClass, environment: environment, commandEnvironment: commandEnvironment,
+            acceptedExitCodes: acceptedExitCodes
         )
         await action.recorder.record(record)
 
@@ -67,7 +69,7 @@ enum RecordedExecution {
     static func runTool(
         _ executable: URL, arguments: [String], in directory: URL? = nil, environment: [String: String],
         displayName: String? = nil, timeout: Duration? = .seconds(30), action: ActionContext,
-        redactOutput: (@Sendable (Data) -> String)? = nil
+        acceptedExitCodes: Set<Int32> = [0], redactOutput: (@Sendable (Data) -> String)? = nil
     ) async -> CommandResult {
         let directory = directory ?? FileManager.default.homeDirectoryForCurrentUser
         let spec = ProcessSpec(executable: executable, arguments: arguments, directory: directory,
@@ -77,7 +79,7 @@ enum RecordedExecution {
             displayExecutable: displayName
                 ?? ExecutableSearch.displayName(for: executable, path: environment["PATH"]),
             repository: executable.lastPathComponent, commandClass: nil, environment: [:], action: action,
-            redactOutput: redactOutput
+            acceptedExitCodes: acceptedExitCodes, redactOutput: redactOutput
         )
     }
 }

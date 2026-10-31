@@ -44,10 +44,13 @@ public actor GitRunner {
     ///   - arguments: Everything after `git`, e.g. `["-C", "libs/core", "status", "--porcelain=v2", "-z"]`.
     ///   - directory: Working directory, normally the project root.
     ///   - environment: Extra variables for this command only; they appear inline in the displayed line.
+    ///   - acceptedExitCodes: Exit codes that are a normal answer (e.g. `[0, 1]` for `config --get`); the log
+    ///     doesn't show them as failures.
     ///   - onOutput: Called with output as it arrives.
     public func run(
         _ arguments: [String], in directory: URL, action: ActionContext, timeout: Timeout = .automatic,
-        environment: [String: String] = [:], onOutput: (@Sendable (OutputChunk) -> Void)? = nil
+        environment: [String: String] = [:], acceptedExitCodes: Set<Int32> = [0],
+        onOutput: (@Sendable (OutputChunk) -> Void)? = nil
     ) async throws(GitRunnerError) -> CommandResult {
         let commandClass = CommandClassifier.classify(arguments).commandClass
         if commandClass == .historyOrRemote {
@@ -61,7 +64,7 @@ public actor GitRunner {
             throw .requiresApprovedPlan(commandLine: refused.record.commandLine)
         }
         return await execute(arguments, in: directory, commandClass: commandClass, action: action, timeout: timeout,
-                             extraEnvironment: environment, onOutput: onOutput)
+                             extraEnvironment: environment, acceptedExitCodes: acceptedExitCodes, onOutput: onOutput)
     }
 
     /// Runs one step of an approved plan from the plan's project root. Any command class is allowed here.
@@ -71,7 +74,8 @@ public actor GitRunner {
     ) async throws(GitRunnerError) -> CommandResult {
         guard plan.contains(step) else { throw .stepNotInApprovedPlan }
         return await execute(step.gitArguments, in: plan.plan.projectRoot, commandClass: step.classification.commandClass,
-                             action: action, timeout: timeout, extraEnvironment: environment, onOutput: onOutput)
+                             action: action, timeout: timeout, extraEnvironment: environment, acceptedExitCodes: [0],
+                             onOutput: onOutput)
     }
 
     /// `["-C", repository] + arguments`, or just `arguments` for the root repository (empty path).
@@ -90,7 +94,7 @@ public actor GitRunner {
 
     private func execute(
         _ arguments: [String], in directory: URL, commandClass: CommandClass, action: ActionContext, timeout: Timeout,
-        extraEnvironment: [String: String], onOutput: (@Sendable (OutputChunk) -> Void)?
+        extraEnvironment: [String: String], acceptedExitCodes: Set<Int32>, onOutput: (@Sendable (OutputChunk) -> Void)?
     ) async -> CommandResult {
         let repository = Self.repositoryLabel(arguments: arguments, directory: directory)
         guard await limiter.acquire() else {
@@ -111,7 +115,8 @@ public actor GitRunner {
         )
         let result = await RecordedExecution.run(
             spec, displayExecutable: installation.displayName, repository: repository, commandClass: commandClass,
-            environment: standard, commandEnvironment: extraEnvironment, action: action, onOutput: onOutput
+            environment: standard, commandEnvironment: extraEnvironment, action: action,
+            acceptedExitCodes: acceptedExitCodes, onOutput: onOutput
         )
         await limiter.release()
         return result

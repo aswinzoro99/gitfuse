@@ -126,13 +126,16 @@ public struct CommandRecord: Codable, Hashable, Sendable, Identifiable {
     public var stderr: CapturedOutput
     /// Explains anything special about this record, e.g. why its output isn't kept.
     public var note: String?
+    /// Exit codes that are a normal answer for this command, e.g. 1 from `symbolic-ref -q HEAD` on a detached HEAD.
+    /// The log shows them as answers, not failures.
+    public var acceptedExitCodes: Set<Int32>
 
     public init(
         id: UUID = UUID(), action: ActionInfo, executablePath: String, displayExecutable: String, arguments: [String],
         directory: String, repository: String, commandClass: CommandClass?, environment: [String: String] = [:],
         commandEnvironment: [String: String] = [:], startedAt: Date = .now, duration: TimeInterval? = nil,
         status: CommandStatus = .running, forceKilled: Bool = false, stdout: CapturedOutput = .empty,
-        stderr: CapturedOutput = .empty, note: String? = nil
+        stderr: CapturedOutput = .empty, note: String? = nil, acceptedExitCodes: Set<Int32> = [0]
     ) {
         self.id = id
         self.action = action
@@ -151,6 +154,16 @@ public struct CommandRecord: Codable, Hashable, Sendable, Identifiable {
         self.stdout = stdout
         self.stderr = stderr
         self.note = note
+        self.acceptedExitCodes = acceptedExitCodes
+    }
+
+    /// Finished, and not with an accepted exit code (includes refused, timed out, cancelled, failed to launch).
+    public var isFailure: Bool {
+        switch status {
+        case .running: false
+        case .exited(let code): !acceptedExitCodes.contains(code)
+        default: true
+        }
     }
 
     /// The copy-pasteable line, run from `directory`.
@@ -171,6 +184,8 @@ public struct CommandResult: Sendable {
 
     public var status: CommandStatus { record.status }
     public var succeeded: Bool { record.status.succeeded }
+    /// Exited with one of the accepted exit codes.
+    public var isAnswer: Bool { record.status.isFinished && !record.isFailure }
     public var exitCode: Int32? { record.status.exitCode }
     public var stdoutText: String { String(decoding: stdout, as: UTF8.self) }
     public var stderrText: String { String(decoding: stderr, as: UTF8.self) }
