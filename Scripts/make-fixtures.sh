@@ -11,6 +11,7 @@
 # Layout:
 #   <target>/remotes/{android-app,core,network,design-system,icons}.git   bare remotes
 #   <target>/work/android-app                                             working clone
+#   <target>/work/android-app-uninit                                      clone without submodules
 #
 # Resulting state of work/android-app:
 #   android-app                  feature/login, 1 modified file (LoginScreen.kt)
@@ -18,6 +19,9 @@
 #   libs/network                 detached HEAD at the recorded commit, 1 modified file
 #   libs/design-system           main, clean
 #   libs/design-system/icons     main, 3 new untracked files
+#
+# work/android-app-uninit is a plain clone of the same remote (feature/login, clean) whose 3 submodules
+# were never initialized: their folders exist but are empty.
 set -euo pipefail
 
 ROOT="${1:-${TMPDIR:-/tmp}/gitfuse-fixtures}"
@@ -226,8 +230,12 @@ write "$W/libs/design-system/icons/ic_lock.xml" '<vector android:width="24dp" an
 write "$W/libs/design-system/icons/ic_fingerprint.xml" '<vector android:width="24dp" android:height="24dp"><path android:pathData="M17.8,4.5c-0.1,0 -0.2,0 -0.2,-0.1C15.2,3.1 13.1,2.6 12,2.6"/></vector>'
 write "$W/libs/design-system/icons/ic_eye_off.xml" '<vector android:width="24dp" android:height="24dp"><path android:pathData="M12,7c2.8,0 5,2.2 5,5 0,0.6 -0.1,1.3 -0.4,1.8l2.9,2.9"/></vector>'
 
+# --- clone whose submodules were never initialized ---------------------------------------
+git clone -q -b feature/login "$REMOTES/android-app.git" "$WORK/android-app-uninit"
+
 rm -rf "$SEED"
 
 echo "Fixtures ready."
 echo "  working repo: $W"
+echo "  uninit clone: $WORK/android-app-uninit"
 echo "  remotes:      $REMOTES"

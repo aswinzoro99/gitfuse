@@ -72,12 +72,14 @@ It is built for the owner's personal daily use first; monetization and public re
    stdout/stderr, and the user action it belongs to. Commands are displayed as copy-pasteable shell lines
    (proper quoting) and must be exactly what ran. Background refreshes (status after FSEvents/focus) are
    recorded too, but grouped under a "Background" action that the Command log hides by default.
-3. **Three command classes:**
+3. **Four command classes** (`CommandClassifier`; anything it doesn't recognise counts as `historyOrRemote`):
    - `readOnly` (status, log, diff, rev-parse…): run freely; use `GIT_OPTIONAL_LOCKS=0` so background
      refreshes don't fight the user's terminal for `index.lock`.
    - `indexOnly` (stage/unstage): run immediately on user action, but always logged.
-   - `historyOrRemote` (commit, merge, rebase, cherry-pick, reset, push, pull, submodule update, branch create/delete…):
-     **only run from an approved Plan.**
+   - `network` (fetch without a local-ref refspec, ls-remote): contacts a remote but never changes branches, the index
+     or working files. Runs only on explicit user action or the auto-fetch schedule the owner turned on; always logged.
+   - `historyOrRemote` (commit, merge, rebase, cherry-pick, reset, push, pull, clone, submodule update, branch create/delete,
+     config writes, discarding changes…): **only run from an approved Plan.**
 4. **Never parse human-readable output.** Use machine formats: `status --porcelain=v2 --branch -z`,
    `--format=` with `%x00` separators, `ls-files --stage -z`, `for-each-ref --format=`, etc.
 5. **Environment:** always set `GIT_TERMINAL_PROMPT=0` (never hang waiting for credentials).
@@ -117,6 +119,7 @@ It is built for the owner's personal daily use first; monetization and public re
   - `libs/network` (detached HEAD, 1 modified file)
   - `libs/design-system` (branch `main`, clean) with nested `libs/design-system/icons` (branch `main`, 3 new files)
   - Each repo has its own bare "remote" so fetch/pull/push can be tested.
+  - `<dir>/work/android-app-uninit`: a plain clone of the same remote whose 3 submodules were never initialized.
 
 ## Domain glossary
 
