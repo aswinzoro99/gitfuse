@@ -1,0 +1,150 @@
+# GitFuse — project guide for Claude
+
+## What we're building
+
+A native macOS Git client designed for **large monorepos with many (sometimes nested) git submodules**.
+It is built for the owner's personal daily use first; monetization and public release come later.
+
+### The owner's real workflow (design everything around this)
+
+1. Work in the main (parent) repo. Changes across the parent and all submodules appear together, flat.
+2. Commit inside each changed submodule. This changes the submodule pointer (hash) in the parent.
+3. Commit the parent to record the new pointers (plus any parent file changes).
+4. Push in the correct order: submodules first (deepest first), parent last.
+
+### Mistakes the app must prevent
+
+- Committing inside a submodule on a **detached HEAD** (commit can be orphaned).
+- Pushing the parent **before** the submodule (teammates get a pointer they can't fetch).
+- Committing some submodules but **forgetting** others the parent code depends on.
+- Accidentally moving a submodule pointer **backwards** (e.g. stale checkout + `commit -a`).
+- Branch mismatch between parent and submodules going unnoticed.
+
+### Product principles
+
+1. **One logical change across many repos = one flow.** Users think in features, not repos.
+2. **Full transparency: Plan → Run → Log.** Every significant action shows the exact git commands
+   before it runs (a "plan card"). Every executed command is kept in a visible command log with output.
+3. **Simple, slightly playful interactions** (drag-and-drop, two-click alternatives) that never hide what happens.
+4. **Safety by default:** pre-flight checks, explicit confirmation for history/remote-changing actions,
+   undo snapshots for risky operations.
+5. **Native macOS feel:** SF Pro for UI, SF Mono for commands, standard toolbar/sidebar, keyboard-friendly,
+   light and dark mode. Semantic colors (green = in sync, amber = attention, red = blocked, gray = untouched),
+   always paired with an icon or label, never color alone.
+
+### Scope decisions
+
+- GitFuse works on **local folders**: the owner opens a project folder (picker, drag-and-drop, recents).
+- **No GitHub integration**: no GitHub account, API, OAuth/device flow, branch-rule checks, PRs or CI status.
+  Remotes are reached only through the git binary, using the owner's existing SSH/credential setup.
+  Design board 9c (GitHub connection) and the GitHub rows in boards 9/9d are out of scope.
+- A plain `git clone <url>` may be offered (a Phase 1 question) because it is just git.
+
+## Tech stack (decided in Phase 0)
+
+- Swift 6 language mode with complete strict concurrency; SwiftUI, dropping to AppKit where SwiftUI is weak
+  (large diff text views, complex drag-and-drop).
+- Minimum macOS **15 Sequoia**. Built with the latest Xcode SDK, so standard toolbars and sidebars get the
+  system's current look (Liquid Glass). That is accepted; don't fight it to match the flat mockups.
+- `GitFuse.xcodeproj` is hand-maintained and uses Xcode **file-system synchronized folders**: files added under
+  `GitFuse/` are picked up automatically. **Do not add per-file entries to `project.pbxproj`.**
+- Bundle ID `com.aswinranjith.GitFuse`.
+- Local Swift package `Packages/GitFuseCore` holds all git logic with **no SwiftUI/AppKit imports**
+  (a test enforces this), so it can be unit-tested headlessly. Tests use Swift Testing.
+- Distribution: Developer ID, outside the Mac App Store (Phase 10). Until then the app is signed locally
+  ("Sign to Run Locally", no team). **App Sandbox OFF** (the sandbox breaks access to `~/.ssh`, git config,
+  and calling the git binary). **Hardened Runtime ON** (needed for notarization later).
+- No third-party dependencies (runtime or build tooling) without asking first.
+
+## Build & test commands
+
+- Core tests: `swift test --package-path Packages/GitFuseCore`
+- App build: `xcodebuild -project GitFuse.xcodeproj -scheme GitFuse -configuration Debug -derivedDataPath build build`
+- All tests through the Xcode scheme: `xcodebuild -project GitFuse.xcodeproj -scheme GitFuse -derivedDataPath build test`
+- Fixtures: `Scripts/make-fixtures.sh [dir]` (default `$TMPDIR/gitfuse-fixtures`); the working repo is
+  `<dir>/work/android-app`.
+
+## Architecture rules (non-negotiable)
+
+1. **All git goes through `GitRunner`.** It shells out to the system git binary via `Process`.
+   No libgit2, no reimplementing git logic. This makes the displayed commands literally true.
+2. **Every invocation produces a `CommandRecord`**: argv, working directory, start time, duration, exit code,
+   stdout/stderr, and the user action it belongs to. Commands are displayed as copy-pasteable shell lines
+   (proper quoting) and must be exactly what ran. Background refreshes (status after FSEvents/focus) are
+   recorded too, but grouped under a "Background" action that the Command log hides by default.
+3. **Three command classes:**
+   - `readOnly` (status, log, diff, rev-parse…): run freely; use `GIT_OPTIONAL_LOCKS=0` so background
+     refreshes don't fight the user's terminal for `index.lock`.
+   - `indexOnly` (stage/unstage): run immediately on user action, but always logged.
+   - `historyOrRemote` (commit, merge, rebase, cherry-pick, reset, push, pull, submodule update, branch create/delete…):
+     **only run from an approved Plan.**
+4. **Never parse human-readable output.** Use machine formats: `status --porcelain=v2 --branch -z`,
+   `--format=` with `%x00` separators, `ls-files --stage -z`, `for-each-ref --format=`, etc.
+5. **Environment:** always set `GIT_TERMINAL_PROMPT=0` (never hang waiting for credentials).
+   A Finder-launched app does not inherit the user's shell PATH: resolve the git path and login-shell
+   environment at startup so hooks, git-lfs, and Homebrew tools keep working. Default git = the one on the
+   login shell's PATH (on the owner's Mac today: `/usr/bin/git`, Apple Git 2.54; Homebrew git 2.56 also exists
+   at `/opt/homebrew/bin/git`), overridable in Settings.
+6. **Submodules:** operate on each repo with `git -C <path>`. The app computes recursion itself from its
+   repo tree: commits deepest-first, pushes children-before-parent.
+7. **Never block the main thread.** Long operations are async and cancellable. Status refresh is driven by
+   FSEvents with debouncing; status across repos runs in parallel with a concurrency limit.
+8. **Destructive commands** (`reset --hard`, `clean -fd`, `push --force`, `branch -D`, checkout over a dirty tree)
+   need an extra explicit confirmation and an undo snapshot where possible. This includes destructive steps
+   inside an Undo plan.
+
+## Native macOS mapping of the design
+
+- Main window: `NavigationSplitView` (repo sidebar | changes list | diff); the commit panel
+  ("What did you change?") is a collapsible `.inspector`, so the window still fits a 13" screen.
+- Fonts: SF Pro / SF Mono (the mockups use Inter; ignore that).
+- Multiple projects open as native window tabs, with a project switcher in the toolbar (board 9b).
+- Undo snapshot refs live under `refs/gitfuse/snapshots/`. App data lives under
+  `~/Library/Application Support/GitFuse/`. GitFuse never writes its settings into the user's repo.
+
+## Development safety
+
+- **Never run `indexOnly` or `historyOrRemote` git commands on the owner's real repositories during development.**
+  Use fixture repos generated by `Scripts/make-fixtures.sh` into a temp directory.
+- Read-only commands on a real repo (e.g. for performance testing) only with the owner's explicit permission and path.
+- Local-path submodules in fixtures require `protocol.file.allow=always` on modern git. The fixture script sets it
+  through `GIT_CONFIG_*` env vars while building, and in each fixture repo's local config afterwards.
+- The fixture script ignores the owner's global/system git config (`GIT_CONFIG_GLOBAL=/dev/null`) and uses fixed
+  commit dates, so submodule commit hashes are deterministic.
+- Fixture shape (mirrors the design sample data):
+  - `android-app` (branch `feature/login`, 1 modified file) with a bare remote
+  - `libs/core` (branch `feature/login`, 2 modified files, 1 unpushed commit "Add token refresh" not yet recorded in the parent)
+  - `libs/network` (detached HEAD, 1 modified file)
+  - `libs/design-system` (branch `main`, clean) with nested `libs/design-system/icons` (branch `main`, 3 new files)
+  - Each repo has its own bare "remote" so fetch/pull/push can be tested.
+
+## Domain glossary
+
+- **Superproject / parent:** the repo containing submodules.
+- **Recorded pointer:** the commit the parent records for a submodule (gitlink, mode 160000).
+- **Pointer health states:** `inSync`, `submoduleAhead` (submodule HEAD has commits not recorded in parent),
+  `pointerUnpushed` (parent records a commit not on the submodule's remote), `pointerBackwards`
+  (recorded commit is an ancestor of what the remote parent records), `detached`, `uninitialized`, `unknown`
+  (not enough fetched data to decide).
+- **Plan:** an ordered list of steps; each step = repo + argv list + plain-English explanation + risk level.
+- **Cascade commit:** commit selected submodules deepest-first, then commit the parent with updated pointers.
+- **Sequence:** a saved, named list of steps (git commands, GitFuse actions, pauses) the owner can re-run;
+  it runs through the same Plan engine.
+
+## Working agreement (how Claude should work in this repo)
+
+- **Start of every phase:** read this file and `docs/PROGRESS.md`; ask the phase's questions plus any others
+  that matter; list design/technical concerns; propose a plan (files, types, tests) and **wait for approval**
+  before writing code.
+- **Ask instead of guessing** on UX decisions, anything touching user data or remotes, new dependencies,
+  and minimum versions. Offer 2–3 options with a recommendation when asking.
+- Stay inside the current phase's scope. If something belongs to a later phase, note it in PROGRESS.md instead.
+- Small commits per logical step with clear messages.
+- **End of every phase:** tests pass; give the owner a manual test checklist; update `docs/PROGRESS.md`
+  (what was built, decisions made, known issues, next steps); commit.
+
+## Design reference
+
+Mockups live in `docs/design/`. `docs/design/README.md` lists every board, its rendered PNG in
+`docs/design/screens/`, and the phase that uses it. Match their layout and states, but flag anything that conflicts
+with native macOS conventions or these rules.
