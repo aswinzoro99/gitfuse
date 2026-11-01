@@ -41,16 +41,21 @@ struct ProjectWindow: View {
     let session: ProjectSession
     @Environment(AppModel.self) private var appModel
     @SceneStorage("showsCommandLog") private var showsCommandLog = true
+    @State private var columnVisibility = NavigationSplitViewVisibility.all
 
     var body: some View {
-        DrawerSplit(isOpen: showsCommandLog) {
-            ProjectOverview(session: session)
-        } drawer: {
-            CommandLogPanel(model: session.logModel) { showsCommandLog = false }
-        } collapsedBar: {
-            CommandLogCollapsedBar(model: session.logModel) { showsCommandLog = true }
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            RepoSidebar(session: session)
+        } detail: {
+            DrawerSplit(isOpen: showsCommandLog) {
+                ProjectDetail(session: session)
+            } drawer: {
+                CommandLogPanel(model: session.logModel) { showsCommandLog = false }
+            } collapsedBar: {
+                CommandLogCollapsedBar(model: session.logModel) { showsCommandLog = true }
+            }
         }
-        .frame(minWidth: 760, minHeight: 480)
+        .frame(minWidth: 820, minHeight: 500)
         .navigationTitle(session.name)
         .toolbar(removing: .title)
         .toolbar {
@@ -82,6 +87,11 @@ struct ProjectWindow: View {
                 appModel.sessionClosed(id)
             }
         })
+        #if DEBUG
+        .onAppear {
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_HIDE_LOG"] != nil { showsCommandLog = false }
+        }
+        #endif
         .focusedSceneValue(\.projectSession, session)
         .focusedSceneValue(\.commandLogVisible, $showsCommandLog)
         .dropDestination(for: URL.self) { urls, _ in
@@ -93,8 +103,8 @@ struct ProjectWindow: View {
     }
 
     private var subtitle: String {
-        guard let assessment = session.assessment else { return "" }
-        return "\(assessment.head.label) · \(assessment.submodules.label)"
+        guard let graph = session.graph, let head = session.head else { return "" }
+        return "\(head.label) · \(graph.summary.label)"
     }
 }
 
@@ -151,124 +161,6 @@ private struct DrawerSplit<Main: View, Drawer: View, CollapsedBar: View>: View {
                 .onEnded { _ in dragStartHeight = nil }
         )
         .accessibilityLabel("Resize Command log")
-    }
-}
-
-/// The main area until the repo tree and changes list arrive: what GitFuse found, plus warnings.
-private struct ProjectOverview: View {
-    let session: ProjectSession
-    @Environment(AppModel.self) private var appModel
-
-    var body: some View {
-        switch session.state {
-        case .opening:
-            ProgressView("Opening \(session.name)…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .failed(let error):
-            ContentUnavailableView {
-                Label("Can't open \(session.name)", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(failureText(error))
-            } actions: {
-                Button("Try Again") { Task { await session.reassess(appModel: appModel) } }
-                Button("Remove from Recents") { appModel.removeRecent(session.id) }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .ready(let assessment):
-            VStack(spacing: 0) {
-                if !assessment.submodules.uninitialized.isEmpty {
-                    UninitializedSubmodulesBanner(paths: assessment.submodules.uninitialized)
-                }
-                Spacer(minLength: 12)
-                summary(assessment)
-                Spacer(minLength: 12)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor))
-        }
-    }
-
-    private func summary(_ assessment: RepoAssessment) -> some View {
-        VStack(spacing: 10) {
-            Text(assessment.name)
-                .font(.title.weight(.semibold))
-            HStack(spacing: 6) {
-                Text(FilePaths.abbreviatingHome(assessment.root.path))
-                    .font(.callout.monospaced())
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([assessment.root]) }
-                    .buttonStyle(.link)
-                    .font(.callout)
-            }
-            HStack(spacing: 18) {
-                if assessment.head.isDetached {
-                    Label(assessment.head.label, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                } else {
-                    Label(assessment.head.label, systemImage: "arrow.triangle.branch")
-                }
-                Label(assessment.submodules.label, systemImage: "shippingbox")
-            }
-            .font(.callout)
-            .padding(.top, 4)
-            Text("Every git command GitFuse runs for this project appears in the Command log, exactly as it ran.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.top, 8)
-        }
-        .padding(24)
-    }
-
-    private func failureText(_ error: RepoOpenError) -> String {
-        switch error {
-        case .notFound: "The folder \(FilePaths.abbreviatingHome(error.path)) doesn't exist anymore."
-        case .permissionDenied: "GitFuse isn't allowed to read \(FilePaths.abbreviatingHome(error.path))."
-        case .notARepository(_, let message), .gitFailed(_, let message), .ownedByAnotherUser(_, let message):
-            "git said: \(message.trimmed)"
-        case .notAFolder: "\(FilePaths.abbreviatingHome(error.path)) isn't a folder."
-        case .bareRepository: "It's a bare repository, with no working files."
-        }
-    }
-}
-
-/// Amber warning for submodules that were never initialized, with the exact command to fix it.
-private struct UninitializedSubmodulesBanner: View {
-    let paths: [String]
-    private let command = "git submodule update --init --recursive"
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-                .font(.title3)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(paths.count == 1 ? "1 submodule isn't initialized" : "\(paths.count) submodules aren't initialized")
-                    .fontWeight(.semibold)
-                Text(paths.joined(separator: ", "))
-                    .font(.callout.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                Text("GitFuse can't look inside them until they are. To initialize them, run this in the project folder:")
-                    .font(.callout)
-                HStack(spacing: 8) {
-                    Text("$ \(command)")
-                        .font(.callout.monospaced())
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.06)))
-                    Button("Copy") { Pasteboard.copy(command) }
-                        .controlSize(.small)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(Color.orange.opacity(0.12))
-        .overlay(alignment: .bottom) { Divider() }
-        .accessibilityElement(children: .combine)
     }
 }
 

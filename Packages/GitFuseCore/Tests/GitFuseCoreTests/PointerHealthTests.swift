@@ -192,3 +192,36 @@ import Testing
         #expect(!subcommands("third").contains("rev-list"))
     }
 }
+
+@Suite struct PointerExplanationTests {
+    private func explain(_ report: PointerReport) -> String {
+        PointerExplanation(submodule: "libs/core", parent: "android-app", report: report, submoduleLastFetched: nil).text
+    }
+
+    @Test func explainsEachStateInPlainEnglish() {
+        let recorded = "97ee6b6329d339010f203517da45fddbd4765465"
+        #expect(explain(PointerReport(recorded: recorded, checkedOut: recorded, recordedOnRemote: true))
+            == "android-app records the commit libs/core has checked out (97ee6b6), and it's on libs/core's remote.")
+        #expect(explain(PointerReport(recorded: recorded, checkedOut: "c1", commitsAhead: 1, recordedOnRemote: true))
+            == "libs/core has 1 commit that android-app doesn't record yet. Commit android-app to record it.")
+        #expect(explain(PointerReport(recorded: recorded, checkedOut: recorded, recordedOnRemote: false))
+            .hasPrefix("android-app records 97ee6b6, which isn't on libs/core's remote (as of its last fetch)."))
+        #expect(explain(PointerReport(recorded: recorded, checkedOut: recorded, parentUpstream: "origin/main",
+                                      upstreamRecorded: "1234567890", movesBackwards: true))
+            .contains("older than 1234567 recorded on origin/main"))
+        #expect(explain(PointerReport(recorded: recorded, checkedOut: "c", unknownReasons: [.noRemoteTrackingRefs]))
+            .hasPrefix("libs/core has never been fetched"))
+    }
+
+    @Test func mentionsAStagedPointer() {
+        let report = PointerReport(recorded: "aaaaaaaa", staged: "bbbbbbbb", checkedOut: "bbbbbbbb", commitsAhead: 2)
+        #expect(explain(report).hasSuffix("android-app has bbbbbbb staged as the new pointer (not committed yet)."))
+    }
+
+    @Test func everyStateHasALabelAndLegend() {
+        for health in PointerHealth.allCases {
+            #expect(!PointerExplanation.label(health).isEmpty)
+            #expect(PointerExplanation.legend(health).contains("—"))
+        }
+    }
+}

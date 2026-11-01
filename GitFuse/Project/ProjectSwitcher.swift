@@ -13,7 +13,7 @@ struct ProjectSwitcherButton: View {
         } label: {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(.secondary)
+                    .fill(current.health?.headline.level.color ?? .secondary)
                     .frame(width: 7, height: 7)
                     .accessibilityHidden(true)
                 Text(current.name)
@@ -24,7 +24,7 @@ struct ProjectSwitcherButton: View {
             }
             .padding(.horizontal, 4)
         }
-        .help("Switch project")
+        .help(current.health.map { "\($0.headline.text). Switch project" } ?? "Switch project")
         .accessibilityLabel("Project: \(current.name). Switch project")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             ProjectSwitcherPopover(current: current.id) { isPresented = false }
@@ -48,6 +48,8 @@ private struct SwitcherEntry: Identifiable {
     var isOpen: Bool
     var shortcut: String?
     var recent: RecentProject?
+    /// Live for open projects, last known for closed ones.
+    var health: ProjectHealthSummary?
 }
 
 private struct ProjectSwitcherPopover: View {
@@ -111,16 +113,19 @@ private struct ProjectSwitcherPopover: View {
     private func entries() -> [SwitcherEntry] {
         let open = appModel.orderedSessions.enumerated().map { index, session in
             SwitcherEntry(
-                id: session.id, name: session.name, subtitle: session.assessment?.head.label ?? "opening…", isOpen: true,
-                shortcut: index < 9 ? "⌘\(index + 1)" : nil, recent: nil
+                id: session.id, name: session.name,
+                subtitle: [session.head?.label ?? "opening…", session.health?.headline.text.lowercasedFirst]
+                    .compactMap { $0 }.joined(separator: " · "),
+                isOpen: true, shortcut: index < 9 ? "⌘\(index + 1)" : nil, recent: nil, health: session.health
             )
         }
         let openIDs = Set(open.map(\.id))
         let recent = appModel.recents.filter { !openIDs.contains($0.id) }.map { project in
             SwitcherEntry(
                 id: project.id, name: project.name,
-                subtitle: [project.head?.label, Format.lastOpened(project.lastOpened)].compactMap { $0 }.joined(separator: " · "),
-                isOpen: false, shortcut: nil, recent: project
+                subtitle: [project.head?.label, project.health?.headline.text.lowercasedFirst, Format.lastOpened(project.lastOpened)]
+                    .compactMap { $0 }.joined(separator: " · "),
+                isOpen: false, shortcut: nil, recent: project, health: project.health
             )
         }
         return open + recent
@@ -129,9 +134,12 @@ private struct ProjectSwitcherPopover: View {
     private func row(_ entry: SwitcherEntry, isHighlighted: Bool) -> some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(entry.isOpen ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary.opacity(0.5)))
+                .fill(entry.health?.headline.level.color ?? .secondary)
+                .opacity(entry.isOpen ? 1 : 0.55)
                 .frame(width: 7, height: 7)
-                .accessibilityLabel(entry.isOpen ? "Open" : "Not open")
+                .overlay(Circle().strokeBorder(isHighlighted ? Color.white.opacity(0.8) : .clear, lineWidth: 1).padding(-1.5))
+                .accessibilityLabel([entry.isOpen ? "Open" : "Not open", entry.health?.headline.text].compactMap { $0 }
+                    .joined(separator: ", "))
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.name).fontWeight(.semibold)
                 Text(entry.subtitle).font(.caption).opacity(0.8)
@@ -173,5 +181,13 @@ private struct ProjectSwitcherPopover: View {
         } else if let recent = entry.recent {
             appModel.open(recent, mode: newWindow ? .newWindow : .tab)
         }
+    }
+}
+
+private extension String {
+    /// "In sync" → "in sync", "6 to push" unchanged (board 9b's subtitles are lowercase).
+    var lowercasedFirst: String {
+        guard let first else { return self }
+        return first.lowercased() + dropFirst()
     }
 }

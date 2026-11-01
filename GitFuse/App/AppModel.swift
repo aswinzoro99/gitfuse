@@ -231,12 +231,15 @@ final class AppModel {
     // MARK: - Recents
 
     private func rememberOpen(_ assessment: RepoAssessment) {
-        recents = RecentProjectsStore.recordingOpen(RecentProject(assessment), in: recents)
+        let known = recents.first { $0.id == assessment.projectID }?.health
+        recents = RecentProjectsStore.recordingOpen(RecentProject(assessment, health: known), in: recents)
         saveRecents()
     }
 
-    func updateRecent(_ id: ProjectID, head: HeadState?, submodules: SubmoduleSummary?) {
-        recents = RecentProjectsStore.updating(id, head: head, submodules: submodules, in: recents)
+    func updateRecent(_ id: ProjectID, head: HeadState?, submodules: SubmoduleSummary?, health: ProjectHealthSummary? = nil) {
+        let updated = RecentProjectsStore.updating(id, head: head, submodules: submodules, health: health, in: recents)
+        guard updated != recents else { return }
+        recents = updated
         saveRecents()
     }
 

@@ -345,9 +345,15 @@ private struct RecentProjectRow: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
+                if let health = project.health {
+                    HeadlineBadge(headline: health.headline, dimmed: !isOpen)
+                        .help(isOpen ? "Live status" : "Last known status, as of \(health.asOf.formatted(date: .abbreviated, time: .shortened)). "
+                            + "GitFuse doesn't read closed projects.")
+                }
                 Text(isOpen ? "Open now" : Format.lastOpened(project.lastOpened))
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .frame(minWidth: 64, alignment: .trailing)
             }
         }
         .padding(.vertical, 5)

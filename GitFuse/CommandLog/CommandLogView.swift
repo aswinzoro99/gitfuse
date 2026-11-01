@@ -18,29 +18,47 @@ struct CommandLogPanel: View {
         .background(Color(nsColor: .controlBackgroundColor))
     }
 
+    /// Full labels when everything fits; otherwise icon-only buttons so the repo chips keep their room (the drawer
+    /// sits under the main area, next to the sidebar).
     private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            headerContent(compact: false)
+            headerContent(compact: true)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+    }
+
+    private func headerContent(compact: Bool) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "terminal")
                 .foregroundStyle(.secondary)
             Text("Command log")
                 .font(.headline)
-            Text(model.commandsToday == 1 ? "1 command today" : "\(model.commandsToday) commands today")
-                .font(.callout)
-                .foregroundStyle(.secondary)
                 .fixedSize()
+            if !compact {
+                Text(model.commandsToday == 1 ? "1 command today" : "\(model.commandsToday) commands today")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
             RepoChips(model: model)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            SearchField(text: $model.filter.searchText, prompt: "Search commands & output")
-                .frame(width: 200)
+            SearchField(text: $model.filter.searchText, prompt: compact ? "Search" : "Search commands & output")
+                .frame(width: compact ? 130 : 200)
             Toggle(isOn: $model.filter.showBackground) {
                 Label("Background", systemImage: "clock.arrow.circlepath")
+                    .labelStyle(AdaptiveLabelStyle(iconOnly: compact))
             }
             .toggleStyle(.button)
-            .help("Show background commands (startup checks, refreshes). Hidden by default.")
+            .help("Show background commands (startup checks, status refreshes). Hidden by default.")
+            .accessibilityLabel("Background commands")
             Button {
                 Pasteboard.copy(model.script(for: model.groups))
             } label: {
                 Label("Copy as script", systemImage: "doc.on.doc")
+                    .labelStyle(AdaptiveLabelStyle(iconOnly: compact))
             }
             .help("Copy the commands shown as a zsh script")
             .disabled(model.groups.isEmpty)
@@ -53,9 +71,6 @@ struct CommandLogPanel: View {
                 .accessibilityLabel("Hide Command log")
             }
         }
-        .controlSize(.small)
-        .padding(.horizontal, 14)
-        .frame(height: 40)
     }
 
     private var footer: some View {
@@ -71,6 +86,22 @@ struct CommandLogPanel: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+    }
+}
+
+/// Title and icon, or the icon alone (the title stays the accessibility label).
+private struct AdaptiveLabelStyle: LabelStyle {
+    var iconOnly: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            configuration.icon
+        } else {
+            HStack(spacing: 4) {
+                configuration.icon
+                configuration.title
+            }
+        }
     }
 }
 

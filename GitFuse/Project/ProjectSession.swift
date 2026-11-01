@@ -1,8 +1,15 @@
+import AppKit
 import Foundation
 import GitFuseCore
 import Observation
 
-/// One open project: what GitFuse knows about it and its command log.
+/// What the sidebar has selected: the whole project or one repository (path relative to the root).
+enum SidebarSelection: Hashable {
+    case all
+    case repository(String)
+}
+
+/// One open project: what GitFuse knows about it, its live status and its command log.
 @MainActor @Observable
 final class ProjectSession: Identifiable {
     enum State {
@@ -18,7 +25,18 @@ final class ProjectSession: Identifiable {
     let log: CommandLog
     let logModel: CommandLogModel
     private(set) var state: State = .opening
+    /// Live status of every repository; nil until the project is open.
+    private(set) var status: ProjectStatusSnapshot?
+    var selection: SidebarSelection? = .all
+
     @ObservationIgnored private var pending: AppModel.PendingOpen?
+    @ObservationIgnored private var engine: ProjectStatusEngine?
+    @ObservationIgnored private var watcher: FileWatcher?
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var activationObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var lastActivationRefresh = ContinuousClock.now - .seconds(60)
+    @ObservationIgnored private weak var appModel: AppModel?
+    @ObservationIgnored private var lastSavedHealth: ProjectHealthSummary?
 
     init(ref: ProjectRef, paths: AppPaths, pending: AppModel.PendingOpen?) {
         id = ref.id
@@ -34,14 +52,32 @@ final class ProjectSession: Identifiable {
         if case .ready(let assessment) = state { assessment } else { nil }
     }
 
+    /// The tree to show: the live one once status has arrived, otherwise the one found when opening.
+    var graph: RepoGraph? { status?.graph ?? assessment?.graph }
+
+    var health: ProjectHealthSummary? {
+        guard let status, status.refreshedAt != nil else { return nil }
+        return status.health
+    }
+
+    /// Branch of the root repository, live when known.
+    var head: HeadState? { status?.statuses[""]?.head ?? assessment?.head }
+
     /// Loads the log, then uses the open flow's assessment, or re-checks the folder (a restored window).
     func start(appModel: AppModel) {
+        self.appModel = appModel
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applicationBecameActive() }
+        }
         Task {
             await log.load()
             if let pending {
                 self.pending = nil
                 await log.add(contentsOf: pending.records)
                 state = .ready(pending.assessment)
+                await startStatus(graph: pending.assessment.graph, appModel: appModel)
                 return
             }
             await reassess(appModel: appModel, action: .background("Restore project"))
@@ -55,12 +91,93 @@ final class ProjectSession: Identifiable {
         case .success(let assessment):
             state = .ready(assessment)
             appModel.updateRecent(id, head: assessment.head, submodules: assessment.submodules)
+            await startStatus(graph: assessment.graph, appModel: appModel)
         case .failure(let error):
+            stopStatus()
             state = .failed(error)
         }
     }
 
+    /// Re-reads the submodule tree and every repository's status (⌘R), as a user action.
+    func refreshAll() {
+        Task { await engine?.refresh(.full, action: ActionInfo(title: "Refresh")) }
+    }
+
     func close() {
+        stopStatus()
+        if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }
+        activationObserver = nil
         logModel.stop()
+    }
+
+    // MARK: - Live status
+
+    private func startStatus(graph: RepoGraph, appModel: AppModel) async {
+        stopStatus()
+        guard let runner = await appModel.waitForRunner() else { return }
+        let engine = ProjectStatusEngine(runner: runner, graph: graph, recorder: log)
+        self.engine = engine
+        status = await engine.current
+        if case .repository(let path) = selection, graph[path] == nil { selection = .all }
+        #if DEBUG
+        // DebugHarness: GITFUSE_DEBUG_SELECT=<project>:<repo path> selects that repository once.
+        if let request = ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SELECT"],
+           let colon = request.firstIndex(of: ":"), request[..<colon] == name {
+            let path = String(request[request.index(after: colon)...])
+            if graph[path] != nil { selection = .repository(path) }
+        }
+        #endif
+
+        tasks.append(Task { [weak self] in
+            for await snapshot in await engine.updates() {
+                guard let self else { return }
+                self.apply(snapshot)
+            }
+        })
+        let watcher = FileWatcher()
+        if watcher.start(paths: await engine.watchedPaths) {
+            self.watcher = watcher
+            tasks.append(Task.detached {
+                for await events in watcher.events {
+                    await engine.noteFileEvents(events)
+                }
+            })
+        }
+        // The graph was just built (open or restore), so only status is needed.
+        await engine.refresh(.everything)
+    }
+
+    private func stopStatus() {
+        tasks.forEach { $0.cancel() }
+        tasks = []
+        watcher?.stop()
+        watcher = nil
+        if let engine { Task { await engine.stop() } }
+        engine = nil
+    }
+
+    private func apply(_ snapshot: ProjectStatusSnapshot) {
+        status = snapshot
+        if case .repository(let path) = selection, snapshot.graph[path] == nil { selection = .all }
+        guard snapshot.refreshedAt != nil, !snapshot.isRefreshing else { return }
+        // Keep the welcome window's badge for this project current, without rewriting the file for nothing.
+        var health = snapshot.health
+        var comparable = health
+        comparable.asOf = .distantPast
+        var previous = lastSavedHealth
+        previous?.asOf = .distantPast
+        guard comparable != previous else { return }
+        health.asOf = snapshot.refreshedAt ?? .now
+        lastSavedHealth = health
+        appModel?.updateRecent(id, head: snapshot.statuses[""]?.head, submodules: snapshot.graph.summary, health: health)
+    }
+
+    /// Coming back to GitFuse: something may have changed while it was in the background (FSEvents covers most of
+    /// it; this also catches remote refs and dropped events). At most once every 2 seconds.
+    private func applicationBecameActive() {
+        let now = ContinuousClock.now
+        guard now - lastActivationRefresh > .seconds(2), let engine else { return }
+        lastActivationRefresh = now
+        Task { await engine.refresh(.everything) }
     }
 }

@@ -103,6 +103,9 @@ private struct AppCommands: Commands {
                 if let session { Pasteboard.copy(session.root.path) }
             }
             .disabled(session == nil)
+            Button("Refresh Status") { session?.refreshAll() }
+                .keyboardShortcut("r")
+                .disabled(session?.assessment == nil)
             Divider()
             ForEach(Array(model.orderedSessions.prefix(9).enumerated()), id: \.element.id) { index, project in
                 Button(project.name) { model.router.focus(project.id) }
