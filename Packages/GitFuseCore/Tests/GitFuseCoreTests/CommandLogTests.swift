@@ -76,6 +76,45 @@ import Testing
         #expect(failedBackground.stderr.text == "fatal: bad")
     }
 
+    @Test func backgroundCommandsNeverPushOutUserCommands() {
+        var window = CommandRecordWindow(limit: 3, backgroundLimit: 2, slack: 0)
+        let user = (0..<3).map { makeRecord(["log", "-\($0)"], action: ActionInfo(title: "Show history")) }
+        user.forEach { window.upsert($0) }
+        for index in 0..<50 {
+            window.upsert(makeRecord(["status", "-\(index)"], action: .background("Refresh status")))
+        }
+
+        #expect(window.records.filter { !$0.action.isBackground }.map(\.id) == user.map(\.id))
+        #expect(window.records.filter(\.action.isBackground).map(\.arguments) == [["status", "-48"], ["status", "-49"]])
+
+        let newest = makeRecord(["log", "-3"], action: ActionInfo(title: "Show history"))
+        window.upsert(newest)
+        #expect(window.records.filter { !$0.action.isBackground }.map(\.id) == user.dropFirst().map(\.id) + [newest.id])
+    }
+
+    @Test func trimsInBatches() {
+        var window = CommandRecordWindow(limit: 10, backgroundLimit: 10, slack: 5)
+        for index in 0..<15 { window.upsert(makeRecord(["status", "\(index)"], action: .background("Refresh"))) }
+        #expect(window.records.count == 15)
+        window.upsert(makeRecord(["status", "15"], action: .background("Refresh")))
+        #expect(window.records.count == 10)
+        #expect(window.records.first?.arguments == ["status", "6"])
+    }
+
+    @Test func persistsOnlyFailedBackgroundCommands() async throws {
+        let folder = try TemporaryDirectory()
+        let store = CommandLogStore(directory: folder.path)
+        let log = CommandLog(scope: .app, store: store)
+
+        let ok = makeRecord(["status"], action: .background("Refresh status"))
+        let failed = makeRecord(["status"], action: .background("Refresh status"), status: .exited(128), stderr: "fatal: gone")
+        let user = makeRecord(["log"], action: ActionInfo(title: "Show history"))
+        for record in [ok, failed, user] { await log.record(record) }
+
+        #expect(store.load().map(\.id) == [failed.id, user.id])
+        #expect(await log.all.map(\.id) == [ok.id, failed.id, user.id])
+    }
+
     @Test func prunesFilesOutsideTheRetentionWindowAndSkipsCorruptLines() async throws {
         let folder = try TemporaryDirectory()
         let store = CommandLogStore(directory: folder.path, retentionDays: 30)

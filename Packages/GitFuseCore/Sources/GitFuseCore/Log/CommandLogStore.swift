@@ -3,7 +3,7 @@ import Foundation
 /// Persists finished command records as JSON lines, one file per local day (`2026-10-31.jsonl`).
 ///
 /// - Output is capped at `outputLimit` bytes per stream (start and end kept).
-/// - Background commands that succeeded keep no output; failed ones keep a little stderr.
+/// - Only failed background commands are written (see `CommandLog`); they keep a little stderr and no stdout.
 /// - Files older than `retentionDays` are deleted by `prune`.
 public struct CommandLogStore: Sendable {
     public let directory: URL

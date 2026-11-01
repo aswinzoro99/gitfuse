@@ -6,7 +6,8 @@ import Observation
 /// expansion state.
 @MainActor @Observable
 final class CommandLogModel {
-    private(set) var records: [CommandRecord] = []
+    private var window = CommandRecordWindow()
+    var records: [CommandRecord] { window.records }
     var filter = CommandLogFilter()
     /// The project root's chip label (shown first); nil for the app log.
     let rootLabel: String?
@@ -14,6 +15,8 @@ final class CommandLogModel {
     private var collapsedGroups: Set<UUID> = []
     private(set) var expandedRecords: Set<UUID> = []
     @ObservationIgnored private var listener: Task<Void, Never>?
+    @ObservationIgnored private var pending: [CommandRecord] = []
+    @ObservationIgnored private var flushTask: Task<Void, Never>?
 
     init(log: CommandLog, rootLabel: String?) {
         self.rootLabel = rootLabel
@@ -28,20 +31,34 @@ final class CommandLogModel {
     func stop() {
         listener?.cancel()
         listener = nil
+        flushTask?.cancel()
     }
 
+    /// Changes are applied in batches (at most ~10 times a second), so a status refresh across many repos doesn't
+    /// redraw the drawer for every command.
     private func apply(_ event: CommandLogEvent) {
         switch event {
         case .snapshot(let snapshot):
-            records = snapshot
+            pending = []
+            flushTask?.cancel()
+            flushTask = nil
+            window.replaceAll(snapshot)
         case .upsert(let record):
-            if let index = records.lastIndex(where: { $0.id == record.id }) {
-                records[index] = record
-            } else {
-                records.append(record)
-                if records.count > CommandLog.memoryLimit { records.removeFirst(records.count - CommandLog.memoryLimit) }
+            pending.append(record)
+            guard flushTask == nil else { return }
+            flushTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled else { return }
+                self?.flush()
             }
         }
+    }
+
+    private func flush() {
+        flushTask = nil
+        let batch = pending
+        pending = []
+        for record in batch { window.upsert(record) }
     }
 
     // MARK: - Derived

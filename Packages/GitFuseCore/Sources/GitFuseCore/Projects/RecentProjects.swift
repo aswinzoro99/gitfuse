@@ -10,19 +10,23 @@ public struct RecentProject: Codable, Hashable, Sendable, Identifiable {
     public var head: HeadState?
     public var submodules: SubmoduleSummary?
     public var lastOpened: Date
+    /// The project's state when GitFuse last refreshed it (closed projects aren't refreshed). nil until then.
+    public var health: ProjectHealthSummary?
 
-    public init(id: ProjectID, path: String, name: String, head: HeadState?, submodules: SubmoduleSummary?, lastOpened: Date) {
+    public init(id: ProjectID, path: String, name: String, head: HeadState?, submodules: SubmoduleSummary?, lastOpened: Date,
+                health: ProjectHealthSummary? = nil) {
         self.id = id
         self.path = path
         self.name = name
         self.head = head
         self.submodules = submodules
         self.lastOpened = lastOpened
+        self.health = health
     }
 
-    public init(_ assessment: RepoAssessment, openedAt: Date = .now) {
+    public init(_ assessment: RepoAssessment, openedAt: Date = .now, health: ProjectHealthSummary? = nil) {
         self.init(id: assessment.projectID, path: assessment.root.path, name: assessment.name, head: assessment.head,
-                  submodules: assessment.submodules, lastOpened: openedAt)
+                  submodules: assessment.submodules, lastOpened: openedAt, health: health)
     }
 
     /// The folder no longer exists (moved, deleted, or on a disconnected drive). Shown as missing, never removed
@@ -70,14 +74,15 @@ public struct RecentProjectsStore: Sendable {
         Array(([project] + list.filter { $0.id != project.id }).prefix(limit))
     }
 
-    /// Updates branch and submodule info without changing the order or the last-opened date.
+    /// Updates branch, submodule and health info without changing the order or the last-opened date.
     public static func updating(_ id: ProjectID, head: HeadState?, submodules: SubmoduleSummary? = nil,
-                                in list: [RecentProject]) -> [RecentProject] {
+                                health: ProjectHealthSummary? = nil, in list: [RecentProject]) -> [RecentProject] {
         list.map { project in
             guard project.id == id else { return project }
             var updated = project
             if let head { updated.head = head }
             if let submodules { updated.submodules = submodules }
+            if let health { updated.health = health }
             return updated
         }
     }
