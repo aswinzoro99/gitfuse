@@ -1,0 +1,86 @@
+import GitFuseCore
+import SwiftUI
+
+/// The changes list and the diff side by side, with a draggable divider (board 1, middle and right columns).
+///
+/// A SwiftUI split rather than `HSplitView`, which ignores the toolbar's safe area (see `DrawerSplit`).
+struct ChangesWorkspace: View {
+    @Bindable var session: ProjectSession
+    @State private var selection: Set<ChangeID> = []
+    @SceneStorage("changesListWidth") private var listWidth = 340.0
+    @State private var dragStartWidth: Double?
+
+    private let minimumList = 250.0
+    private let minimumDetail = 360.0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let maximum = max(minimumList, geometry.size.width - minimumDetail)
+            let width = min(max(listWidth, minimumList), maximum)
+            HStack(spacing: 0) {
+                ChangesListView(session: session, selection: $selection)
+                    .frame(width: width)
+                handle(maximum: maximum)
+                ChangeDetailView(session: session, selection: selection)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        #if DEBUG
+        .task {
+            // DebugHarness: GITFUSE_DEBUG_SELECT_CHANGE=<project>:<repo path>:<file path or pointer:submodule path>.
+            let parts = (ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SELECT_CHANGE"] ?? "")
+                .split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 3, parts[0] == session.name else { return }
+            let isPointer = parts[2].hasPrefix("pointer/")
+            let id = ChangeID(repository: parts[1], path: isPointer ? String(parts[2].dropFirst(8)) : parts[2], isPointer: isPointer)
+            selection = [id]
+            // GITFUSE_DEBUG_STAGE_SELECTED=1: once status is in, stage the selected row the way its checkbox does.
+            guard ProcessInfo.processInfo.environment["GITFUSE_DEBUG_STAGE_SELECTED"] != nil else { return }
+            for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let snapshot = session.status,
+                  let row = ChangeSections.build(snapshot, rootName: session.name, selection: nil, filter: "")
+                      .flatMap(\.rows).first(where: { $0.id == id })
+            else { return }
+            session.setStaged([row], staged: true)
+        }
+        .task {
+            // GITFUSE_DEBUG_SHOW_DISCARD=<project>: opens the discard sheet for every file (it doesn't confirm it).
+            guard ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SHOW_DISCARD"] == session.name else { return }
+            for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let snapshot = session.status else { return }
+            let rows = ChangeSections.build(snapshot, rootName: session.name, selection: nil, filter: "").flatMap(\.rows)
+            if let (plan, items) = session.discardPlan(for: rows) { session.discardRequest = DiscardRequest(plan: plan, items: items) }
+        }
+        #endif
+        .sheet(item: $session.discardRequest) { request in
+            DiscardSheet(session: session, request: request) { session.discardRequest = nil }
+        }
+        .onChange(of: session.status?.refreshedAt) {
+            // Drop selected rows that disappeared (committed, discarded, or changed back).
+            guard let snapshot = session.status, !selection.isEmpty else { return }
+            let present = Set(ChangeSections.build(snapshot, rootName: session.name, selection: nil, filter: "")
+                .flatMap(\.rows).map(\.id))
+            let kept = selection.intersection(present)
+            if kept != selection { selection = kept }
+        }
+    }
+
+    private func handle(maximum: Double) -> some View {
+        Rectangle()
+            .fill(Color(nsColor: .separatorColor))
+            .frame(width: 1)
+            .padding(.horizontal, 3)
+            .contentShape(Rectangle())
+            .pointerStyle(.frameResize(position: .trailing))
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        let start = dragStartWidth ?? listWidth
+                        dragStartWidth = start
+                        listWidth = min(max(start + value.translation.width, minimumList), maximum)
+                    }
+                    .onEnded { _ in dragStartWidth = nil }
+            )
+            .accessibilityLabel("Resize changes list")
+    }
+}

@@ -16,6 +16,17 @@ enum Alerts {
         return alert.runModal()
     }
 
+    /// A git command failed: what GitFuse tried, and git's own message.
+    static func showGitError(title: String, error: GitCommandError) async {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = error.commandLine.isEmpty
+            ? error.message
+            : "git said: \(error.message)\n\n$ \(error.commandLine)"
+        await show(alert)
+    }
+
     static func askAboutSuperproject(assessment: RepoAssessment, outermost: URL) async -> SuperprojectChoice {
         let alert = NSAlert()
         let parentName = outermost.lastPathComponent

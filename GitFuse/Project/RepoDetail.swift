@@ -153,7 +153,7 @@ private struct ProjectOverviewView: View {
                 snapshot.refreshedAt.map { "status read \(Format.clock($0))" },
             ].compactMap { $0 }.joined(separator: " · "))
             if snapshot.health.headline.level != .ok {
-                Text("Select a repository for details. The changed files and diffs arrive in Phase 3.")
+                Text("Select a file on the left to see its diff, or a repository in the sidebar for its details.")
             }
         }
         .font(.caption)
@@ -175,13 +175,14 @@ private struct ProjectOverviewView: View {
         }
 
         if h.changedPaths == 0 {
-            items.append(CheckItem(id: "changes", level: .ok, title: "No changed files", detail: "0 in \(h.repositories) repos"))
+            items.append(CheckItem(id: "changes", level: .ok, title: "No changed files",
+                                   detail: h.repositories == 1 ? "in 1 repo" : "0 in \(h.repositories) repos"))
         } else {
             items.append(CheckItem(
                 id: "changes", level: h.conflicted > 0 ? .blocked : .attention,
                 title: (h.changedPaths == 1 ? "1 changed file" : "\(h.changedPaths) changed files")
                     + (h.conflicted > 0 ? " · \(h.conflicted) with conflicts" : ""),
-                detail: "in \(h.repositoriesWithChanges) of \(h.repositories) repos"
+                detail: h.repositories == 1 ? "in 1 repo" : "in \(h.repositoriesWithChanges) of \(h.repositories) repos"
             ))
         }
 

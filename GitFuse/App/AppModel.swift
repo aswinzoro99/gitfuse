@@ -55,6 +55,8 @@ final class AppModel {
         recentsStore = RecentProjectsStore(paths: paths)
         recents = recentsStore.load()
         Task { await appLog.load() }
+        let patches = paths.patchDirectory
+        Task.detached(priority: .background) { Stager.prunePatches(in: patches) }
         locateGit()
     }
 

@@ -48,7 +48,11 @@ struct ProjectWindow: View {
             RepoSidebar(session: session)
         } detail: {
             DrawerSplit(isOpen: showsCommandLog) {
-                ProjectDetail(session: session)
+                if case .ready = session.state {
+                    ChangesWorkspace(session: session)
+                } else {
+                    ProjectDetail(session: session)
+                }
             } drawer: {
                 CommandLogPanel(model: session.logModel) { showsCommandLog = false }
             } collapsedBar: {

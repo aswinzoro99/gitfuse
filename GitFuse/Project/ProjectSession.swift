@@ -24,10 +24,13 @@ final class ProjectSession: Identifiable {
     let root: URL
     let log: CommandLog
     let logModel: CommandLogModel
+    let paths: AppPaths
     private(set) var state: State = .opening
     /// Live status of every repository; nil until the project is open.
     private(set) var status: ProjectStatusSnapshot?
     var selection: SidebarSelection? = .all
+    /// A discard waiting for the owner's confirmation (shown as a sheet).
+    var discardRequest: DiscardRequest?
 
     @ObservationIgnored private var pending: AppModel.PendingOpen?
     @ObservationIgnored private var engine: ProjectStatusEngine?
@@ -43,6 +46,7 @@ final class ProjectSession: Identifiable {
         self.ref = ref
         root = URL(filePath: ref.path, directoryHint: .isDirectory)
         name = root.lastPathComponent
+        self.paths = paths
         log = CommandLog(scope: .project(ref.id), paths: paths)
         logModel = CommandLogModel(log: log, rootLabel: root.lastPathComponent)
         self.pending = pending
@@ -96,6 +100,14 @@ final class ProjectSession: Identifiable {
             stopStatus()
             state = .failed(error)
         }
+    }
+
+    /// The git runner, once git has been located.
+    var appModelRunner: GitRunner? { appModel?.runner }
+
+    /// Re-reads these repositories' status now (after GitFuse changed them), in the background.
+    func refresh(repositories: Set<String>) async {
+        await engine?.refresh(RefreshRequest(repositories: repositories))
     }
 
     /// Re-reads the submodule tree and every repository's status (⌘R), as a user action.

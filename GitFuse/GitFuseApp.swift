@@ -23,7 +23,7 @@ struct GitFuseApp: App {
             ProjectWindowRoot(ref: ref)
                 .environment(model)
         }
-        .defaultSize(width: 1100, height: 720)
+        .defaultSize(width: 1320, height: 820)
         .commands { AppCommands(model: model) }
 
         Window("App Command Log", id: WindowID.appLog) {
