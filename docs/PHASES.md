@@ -16,10 +16,12 @@
 | 0 | Configured Xcode project, core package, safe fixture repos |
 | 1 | First launch + welcome (projects home) + project tabs + git connection + command log |
 | 2 | Repo tree sidebar with live status and pointer health |
-| 3 | Flat changes list across all repos + diff viewer + staging |
+| 3 | Flat changes list across all repos + diff viewer + staging + discard |
 | 4 | Plan engine + cascade commit (the heart of the app) |
 | 5 | Fetch/pull all, push readiness checks, ordered push |
-| 6 | Branches view with drag-and-drop |
+| 5b | History: commit list with graph, commit details and diffs, per repo and across submodules |
+| 6 | Branches view with drag-and-drop, plus create / switch / delete branches |
+| 6b | Stash, and resolving merge conflicts inside the app |
 | 7 | Sequences (saved multi-step recipes) + ⌘K quick run |
 | 8 | Menu bar popover |
 | 9 | Undo snapshots, settings (app + per project), performance, polish |
@@ -167,6 +169,7 @@ Build — GitFuseCore:
 - Diff loading with `diff -z --no-color` (staged and unstaged), parsed into files/hunks/lines; renames and binary detection.
 - Parent pointer changes rendered as commit summaries, not hashes, using `diff --submodule=log` (e.g. "libs/core: +2 commits — Add token refresh, Fix null session"). Handle pointers moving backwards visibly.
 - Staging/unstaging (indexOnly class): `add -- <path>` / `restore --staged -- <path>`, hunks via `apply --cached` if agreed. Always logged.
+- Discard changes (added 2026-11-01): a confirmed, logged plan per file selection; the discarded version goes to the Trash first.
 
 Build — UI:
 - Center list with collapsible repo sections (repo name + branch), checkboxes, file status icons, filter field.
@@ -251,12 +254,45 @@ Done when: pushing the fixture feature pushes submodules before the parent, a re
 
 ---
 
+## Phase 5b — History
+
+```
+Phase 5b of GitFuse. Read CLAUDE.md and docs/PROGRESS.md first.
+
+Goal: the history every git client has: a commit list with a branch graph, commit details and their diffs, for the
+selected repo, with submodule pointer moves shown as commit summaries.
+
+Before coding: ask me the questions below plus any others, list concerns (especially performance on long histories),
+propose a plan, and wait for approval.
+
+Questions:
+- Default scope: current branch only, or all branches (graph)?
+- How far back to load (paging size), and search (message, author, hash, path)?
+- Across submodules: show the parent's history with pointer bumps expanded inline, or switch repos from the sidebar?
+- Actions from history in this phase (copy hash, checkout as detached is historyOrRemote → plan), or read-only for now?
+
+Build — GitFuseCore:
+- History loading with `log --format=` + `%x00`/`%x1f` separators and `-z`, paged; graph lanes computed from parents.
+- Commit details: `show --format=` header + the same diff parser as Phase 3; pointer bumps as commit summaries.
+
+Build — UI:
+- History tab next to Changes: commit list (graph, subject, author, relative date, refs as chips), commit details pane
+  reusing the diff viewer.
+
+Tests: graph lanes (merges, octopus, branch tips), paging, pointer-bump summaries.
+
+Done when: I can browse android-app's and each submodule's history, read any commit's diff, and long histories stay fast.
+Manual checklist, PROGRESS.md, commit.
+```
+
+---
+
 ## Phase 6 — Branches view + drag-and-drop
 
 ```
 Phase 6 of GitFuse. Read CLAUDE.md and docs/PROGRESS.md first.
 
-Goal: a branches view where drag-and-drop (or click-source-then-target) performs merge, rebase, push, update, cherry-pick and submodule bumps — always through a plan card.
+Goal: a branches view where drag-and-drop (or click-source-then-target) performs merge, rebase, push, update, cherry-pick and submodule bumps — always through a plan card. Also create, switch (checkout) and delete branches, across the parent and submodules where it makes sense (added 2026-11-01).
 
 Design: docs/design/screens/04-branches-drag.png.
 
@@ -281,6 +317,35 @@ Build — UI:
 Tests: preview correctness on fixtures (ff, clean, conflicting), each gesture produces the expected plan, abort leaves repos clean.
 
 Done when: dragging feature/login onto main in the fixture shows an accurate preview and a correct plan, and every gesture has a click alternative. Manual checklist, PROGRESS.md, commit.
+```
+
+---
+
+## Phase 6b — Stash and conflicts
+
+```
+Phase 6b of GitFuse. Read CLAUDE.md and docs/PROGRESS.md first.
+
+Goal: stash (save, list, apply, drop) across the parent and submodules, and resolving merge/rebase conflicts inside the
+app (ours / theirs / both per hunk, mark resolved, continue or abort), always through plans.
+
+Before coding: ask me the questions below plus any others, list concerns, propose a plan, and wait for approval.
+
+Questions:
+- Stash across repos: one "stash everything" that stashes each dirty repo (with a shared message), or per repo only?
+- Include untracked files in stashes by default?
+- Conflict editor: three-way (base / ours / theirs) or two-way with conflict markers highlighted?
+- External merge tool support (opendiff/FileMerge, Kaleidoscope…) as an alternative?
+
+Build — GitFuseCore: stash list via `stash list --format=` (machine format); conflict state from `status --porcelain=v2`
+(`u` entries) and `ls-files -u -z` stages; resolution writes the file and stages it.
+
+Build — UI: Stash sheet/list; conflict banner + editor; continue/abort as plans with visible commands.
+
+Tests: stash round-trips across submodules, conflict resolution on fixtures (merge and rebase), abort leaves repos clean.
+
+Done when: I can stash and restore work across repos, and resolve a conflicting merge in the fixture without a terminal.
+Manual checklist, PROGRESS.md, commit.
 ```
 
 ---
