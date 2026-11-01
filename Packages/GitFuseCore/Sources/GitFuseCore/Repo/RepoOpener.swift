@@ -41,16 +41,20 @@ public struct RepoOpener: Sendable {
                 return .failure(.notARepository(path, gitMessage: "This folder is inside a repository's .git folder."))
             }
 
-            // 2. Its top level, and whether it is a submodule of something.
-            let location = try await runner.run(["rev-parse", "--show-toplevel", "--show-superproject-working-tree"],
-                                                in: folder, action: action).requireSuccess()
+            // 2. Its git directory, top level, and whether it is a submodule of something.
+            let location = try await runner.run(
+                ["rev-parse", "--absolute-git-dir", "--show-toplevel", "--show-superproject-working-tree"],
+                in: folder, action: action
+            ).requireSuccess()
             let lines = location.trimmedStdout.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-            guard let rootPath = lines.first else {
+            guard lines.count >= 2 else {
                 return .failure(.gitFailed(path, gitMessage: "git didn't report the repository's top folder."))
             }
+            let gitDirectory = lines[0]
+            let rootPath = lines[1]
             let root = URL(filePath: rootPath, directoryHint: .isDirectory)
             var superprojects: [URL] = []
-            var next = lines.dropFirst().first
+            var next = lines.dropFirst(2).first
             while let superproject = next, superprojects.count < 32 {
                 let url = URL(filePath: superproject, directoryHint: .isDirectory)
                 superprojects.append(url)
@@ -60,15 +64,17 @@ public struct RepoOpener: Sendable {
 
             // 3. Branch and submodules.
             let head = try await readHead(of: root, action: action)
-            let submodules = try await scanSubmodules(of: root, action: action)
+            let graph = try await RepoGraphBuilder(runner: runner).build(root: root, rootGitDirectory: gitDirectory, action: action)
 
             let canonicalRequest = FilePaths.canonical(folder).path
             return .success(RepoAssessment(
                 requestedPath: path, root: root, openedFromSubfolder: canonicalRequest != rootPath,
-                superprojects: superprojects, head: head, submodules: submodules
+                superprojects: superprojects, head: head, graph: graph
             ))
         } catch let failure as CommandFailure {
             return .failure(.gitFailed(path, gitMessage: failure.stderr.isEmpty ? "\(failure.record.status)" : failure.stderr))
+        } catch is CancellationError {
+            return .failure(.gitFailed(path, gitMessage: "Cancelled."))
         } catch {
             return .failure(.gitFailed(path, gitMessage: "\(error)"))
         }
@@ -83,65 +89,7 @@ public struct RepoOpener: Sendable {
         return commit.succeeded ? .detached(commit.trimmedStdout) : .unknown
     }
 
-    /// Counts submodules at every depth from each repo's `.gitmodules`, and finds the ones never initialized
-    /// (git doesn't see their folder as their own repository). Uninitialized submodules can't be looked into, so
-    /// anything nested inside them isn't counted.
-    public func scanSubmodules(of root: URL, action: ActionContext) async throws -> SubmoduleSummary {
-        var summary = SubmoduleSummary.none
-        var level: [String] = [""]  // repos to look into, relative to root ("" = root)
-        var depth = 1
-        while !level.isEmpty, depth <= 16 {
-            let children = try await withThrowingTaskGroup(of: [String].self) { group in
-                for repository in level {
-                    group.addTask { try await self.declaredSubmodules(in: repository, root: root, action: action) }
-                }
-                return try await group.reduce(into: [String]()) { $0 += $1 }
-            }
-            let checked = try await withThrowingTaskGroup(of: (String, Bool).self) { group in
-                for child in children {
-                    group.addTask { (child, try await self.isInitialized(child, root: root, action: action)) }
-                }
-                return try await group.reduce(into: [(String, Bool)]()) { $0.append($1) }
-            }
-            summary.total += checked.count
-            if depth >= 2 { summary.nested += checked.count }
-            summary.uninitialized += checked.filter { !$0.1 }.map(\.0)
-            level = checked.filter(\.1).map(\.0)
-            depth += 1
-        }
-        summary.uninitialized.sort { $0.localizedStandardCompare($1) == .orderedAscending }
-        return summary
-    }
-
     // MARK: - Private
-
-    private func declaredSubmodules(in repository: String, root: URL, action: ActionContext) async throws -> [String] {
-        let folder = repository.isEmpty ? root : root.appending(path: repository)
-        guard FileManager.default.fileExists(atPath: folder.appending(path: ".gitmodules").path) else { return [] }
-        let arguments = GitRunner.arguments(
-            inRepository: repository,
-            ["config", "--file", ".gitmodules", "-z", "--get-regexp", #"^submodule\..*\.path$"#]
-        )
-        // Exit 1 means no matching keys.
-        let result = try await runner.run(arguments, in: root, action: action, acceptedExitCodes: [0, 1])
-        guard result.succeeded else { return [] }
-        return result.stdout.split(separator: 0).compactMap { entry in
-            // Each entry is "key\nvalue".
-            guard let newline = entry.firstIndex(of: 0x0A) else { return nil }
-            var path = String(decoding: entry[entry.index(after: newline)...], as: UTF8.self)
-            while path.hasSuffix("/") { path.removeLast() }
-            guard !path.isEmpty else { return nil }
-            return repository.isEmpty ? path : repository + "/" + path
-        }
-    }
-
-    private func isInitialized(_ submodule: String, root: URL, action: ActionContext) async throws -> Bool {
-        let result = try await runner.run(GitRunner.arguments(inRepository: submodule, ["rev-parse", "--show-toplevel"]),
-                                          in: root, action: action, acceptedExitCodes: [0, 128])
-        // An uninitialized submodule is an empty folder inside the parent, so git answers with the parent's top level
-        // (or fails when the folder is missing).
-        return result.succeeded && result.trimmedStdout == root.appending(path: submodule).path
-    }
 
     private static func isPermissionError(_ error: any Error) -> Bool {
         let nsError = error as NSError
@@ -178,8 +126,10 @@ public struct RepoAssessment: Sendable, Hashable {
     /// Repositories this one is a submodule of, innermost first. Empty when it isn't a submodule.
     public var superprojects: [URL]
     public var head: HeadState
-    public var submodules: SubmoduleSummary
+    /// The root and its submodules at every depth.
+    public var graph: RepoGraph
 
+    public var submodules: SubmoduleSummary { graph.summary }
     public var name: String { root.lastPathComponent }
     public var projectID: ProjectID { ProjectID(rootPath: root.path) }
     /// The top-most repository this one belongs to, the one GitFuse suggests opening instead.

@@ -28,7 +28,10 @@ import Testing
         #expect(records.count >= 8)
         #expect(records.allSatisfy { $0.commandClass == .readOnly && !$0.isFailure && $0.action.title == "Open project" })
         #expect(records.contains { $0.commandLine == "git -C libs/design-system config --file .gitmodules -z --get-regexp '^submodule\\..*\\.path$'" })
-        #expect(records.contains { $0.commandLine == "git -C libs/design-system/icons rev-parse --show-toplevel" })
+        #expect(records.contains { $0.commandLine == "git -C libs/design-system/icons rev-parse --show-toplevel --absolute-git-dir" })
+        #expect(assessment.graph.depthFirst.map(\.path) == [
+            "", "libs/core", "libs/network", "libs/design-system", "libs/design-system/icons",
+        ])
     }
 
     @Test func opensTheTopFolderFromASubfolderOrTheGitFolder() async throws {

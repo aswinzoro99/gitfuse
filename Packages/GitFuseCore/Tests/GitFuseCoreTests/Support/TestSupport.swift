@@ -18,6 +18,10 @@ enum Fixtures {
         get async throws { try await root.appending(path: "work/android-app-uninit") }
     }
 
+    static var pointerLab: URL {
+        get async throws { try await root.appending(path: "work/pointer-lab") }
+    }
+
     static var remotes: URL {
         get async throws { try await root.appending(path: "remotes") }
     }
