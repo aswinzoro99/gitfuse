@@ -299,8 +299,9 @@ Setup: `Scripts/make-fixtures.sh` (fixtures in `$TMPDIR/gitfuse-fixtures`). Buil
    (nested)".
 4. **Live update.** In Terminal: `echo x >> "$TMPDIR/gitfuse-fixtures/work/android-app/libs/design-system/src/Colors.kt"`.
    Within ~1 s design-system shows `1` and All repos `8 changes`. `git -C … checkout -- src/Colors.kt` → back to clean.
-5. **Commit in Terminal.** `cd …/libs/design-system/icons && git add -A && git commit -m icons` → icons ↑1, design-system
-   gets "not recorded"… (icons' row shows "not recorded"). Rebuild fixtures afterwards.
+5. **Commit in Terminal.** `cd "$TMPDIR/gitfuse-fixtures/work/android-app/libs/design-system/icons" && git add -A &&
+   git commit -m icons`: within ~1 s the icons row loses its `3`, shows ↑1 and amber "not recorded" (design-system
+   doesn't record the new commit yet). Run `Scripts/make-fixtures.sh` afterwards to reset.
 6. **Every state.** Open `work/pointer-lab`: unpushed (red), backwards (red), behind (amber), diverged (amber), missing
    and unfetched (gray unknown); headline "1 pointer backwards"; legend lists all seven states. Select libs/backwards:
    the explanation names both commits and origin/main.
