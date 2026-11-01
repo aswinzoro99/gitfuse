@@ -319,3 +319,115 @@ Setup: `Scripts/make-fixtures.sh` (fixtures in `$TMPDIR/gitfuse-fixtures`). Buil
 ### Next
 Phase 3: flat changes list + diffs + staging (the main area's checklist becomes the changes list). Start a fresh
 session with the Phase 3 prompt from `docs/PHASES.md`. Still open from Phase 2: the monorepo timing run.
+
+## Plan change (2026-11-01)
+
+After Phase 2 the owner asked whether GitFuse is still a GitHub Desktop / Sourcetree-style client. It is; the plan
+lacked some everyday client features. `docs/PHASES.md` now has: discard in Phase 3; create / switch / delete branches in
+Phase 6; new **Phase 5b — History** (commit list with graph, commit details) and **Phase 6b — Stash and conflicts**.
+Phases keep their numbers. Tags and drag-to-stage stay for later.
+
+## Phase 3 — Changes list, diffs, staging, discard ✅ (2026-11-01)
+
+The owner asked for this phase to be built without a question round ("make the decisions you think are best; usage
+should be as easy as possible"). Decisions below were made on that basis.
+
+### Built
+**GitFuseCore** (126 tests):
+- `RepoStatus` keeps every entry as a `FileChange` (path, original path for renames, X/Y letters, modes; kind, staging
+  state none/partial/full, conflict). Status now uses `--untracked-files=all` so each new file can be listed, staged and
+  diffed.
+- `DiffParser`: git's unified patch format into files, hunks and numbered lines; new/deleted/renamed/binary/mode
+  changes, `\ No newline`, CRLF, invalid UTF-8 (shown with replacement characters), C-quoted paths. Every hunk keeps its
+  exact bytes, so a one-hunk patch is byte-identical to what git printed. `NumstatParser` for `--numstat -z`.
+- `DiffLoader`: staged (`diff --cached --find-renames`), unstaged, untracked (`diff --no-index -- /dev/null <file>`),
+  with explicit format options (`--no-color --no-ext-diff --no-textconv --no-relative --src-prefix=a/ --dst-prefix=b/`)
+  so the owner's diff settings can't change the output; diffs over 32 MB aren't parsed.
+- `Stager`: `add --`, `restore --staged --` (or `rm --cached` before the first commit), one hunk with
+  `apply --cached [--reverse] <patch file>`; patch files are kept in `Application Support/GitFuse/patches/` for 30 days
+  so the logged command can be re-run. All `--literal-pathspecs`, all `indexOnly`.
+- `Discarder`: a destructive plan per selection (`restore --source=HEAD --staged --worktree`, `clean -f` for new files,
+  `rm --cached` first before a repo's first commit) and `backUp`, which copies every affected file into one folder
+  ("GitFuse discarded <project> <time>") and moves it to the Trash. `ApprovedPlan.run` runs steps in order and stops at
+  the first failure (the Phase 4 plan engine builds on it).
+- Pointer reports carry the commits a pointer move adds/drops (`log -z --format=…`, cached); the engine adds per-file
+  line counts (`diff HEAD --numstat`, limited to the changed paths) and a per-repo revision counter.
+
+**App**
+- Main area = changes list | diff (resizable), Command log below. Sidebar selection narrows the list to one repo.
+- Changes list (board 1): header checkbox + "7 files · 1 pointer · 4 repos" + Collapse all + filter; a section per repo
+  (checkbox, name, branch or Detached chip, counts); file rows (checkbox, M/A/D/R/U badge, folder dimmed + file name,
+  +/− counts or "new"); pointer rows ("libs/core +1 commit", newest subject, health label). Checkbox = in the next
+  commit (staged); mixed = partly. Space toggles the selection, Delete asks to discard, right-click: Stage, Unstage,
+  Discard Changes…, Show in Finder, Open, Copy Path.
+- Diff (AppKit `NSTableView`, drawn rows): old/new line numbers, +/− lines on green/red, hunk bars with a checkbox
+  (checked = staged), "Staged" / "Not staged" sections when a file has both, messages for binary / mode / pure rename /
+  too large / conflicts; ⌘C copies selected lines. Header: file name, location, +/−, Stage/Unstage File, Discard,
+  Show in Finder. Reloads whenever the repo's status changes.
+- Pointer detail: explanation, recorded vs checked out, the commits recording it adds (or would drop), Stage Pointer,
+  Open the submodule. Staging is disabled when it would move the pointer backwards.
+- Several rows selected: Stage All / Unstage All / Discard….
+- Discard sheet: the files, the exact commands, "a copy goes to the Trash first", red Discard button.
+- Nothing selected: the Phase 2 overview (All repos) or the repo details (sidebar repo).
+- Default project window 1320 × 820.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Staging model | Checkbox = staged in git's index (what the terminal sees too). Files, whole repos, pointers and single hunks; no line-level staging yet |
+| Diff style | Unified only; staged and unstaged shown as two sections when a file has both. Split view later (Phase 9 polish) |
+| Untracked files | `--untracked-files=all` (each new file is a row); ignored folders are still skipped |
+| Large diffs | Over 32 MB: not parsed, message instead. Below that, the AppKit table handles any line count |
+| Binary / mode / rename | One-line messages; no image preview yet |
+| Keyboard | ↑/↓ moves, Space stages/unstages the selection, Delete → discard confirmation, ⌘C copies diff lines. Design's ⌘J/⌘K not used (⌘K is the Phase 7 quick run) |
+| Discard | Confirmation sheet with the commands; copies to the Trash first (like GitHub Desktop); runs as an approved destructive plan |
+| Pointer staging | `git add <submodule>`; blocked when the checkout is behind/diverged or the recorded commit is missing |
+| Diff loading | Background action "Show diff of …" (hidden in the log by default) |
+| Phase plan | History (5b) and Stash + conflicts (6b) added; discard in 3; branch create/switch/delete in 6 |
+
+### Timings (same synthetic monorepo as Phase 2)
+Warm full refresh 0.40 s (46 commands), one submodule 0.012 s, root only 0.27 s. Line counts are limited to the changed
+paths; without that, a warm refresh took 0.64 s.
+
+### Known issues / notes
+- Verified on screen through DebugHarness: list, diff, pointer detail, discard sheet, and staging through the checkbox
+  code path (`GITFUSE_DEBUG_STAGE_SELECTED`; git then showed the file staged and the log showed the exact `git add`).
+  Real mouse clicks, Space/Delete keys, context menus and drag-resizing the list aren't automated — checklist.
+- No line-level staging, no split diff, no syntax highlighting, no image diffs, no word-level highlights.
+- Conflicted files only show a message (Phase 6b). Untracked nested repositories ("dir/") can't be diffed or discarded.
+- A file that is both staged and changed again shows two sections; staging a hunk of a renamed file uses the rename
+  patch as git printed it.
+- Discarding copies files to the Trash with a plain file copy (not a git command), so the copy isn't in the Command log;
+  the git commands are.
+- The Command log shows `--literal-pathspecs` on path commands (it is what runs; it stops `*` or `:` in file names from
+  acting as patterns).
+- The Phase 2 open items still apply (monorepo timing not run; closed-project branch check).
+
+### Manual test checklist
+Setup: `Scripts/make-fixtures.sh`, run the GitFuse scheme, open `$TMPDIR/gitfuse-fixtures/work/android-app`.
+
+1. **List.** Middle column: android-app (pointer row "libs/core +1 commit · Add token refresh · not recorded",
+   LoginScreen.kt +2 −1), libs/core (Session.kt, TokenRefresher.kt), libs/network (Detached chip, RetryInterceptor.kt),
+   libs/design-system/icons (3 new files, "new"). Header "7 files · 1 pointer · 4 repos".
+2. **Diff.** Click TokenRefresher.kt: numbered diff, one hunk bar. Scroll, select lines, ⌘C, paste in a text editor.
+3. **Stage a file.** Click its checkbox: checked; the section and header boxes turn "partly"; the hunk bar is checked.
+   In Terminal `git -C …/libs/core status --short` shows `M ` (staged). Click again → unstaged.
+4. **Stage a hunk.** In Terminal add a line at the end of Session.kt (so it has two hunks). Select Session.kt, check
+   only the second hunk: the diff splits into "Staged" and "Not staged"; the file checkbox is "partly".
+5. **Keyboard.** Select two files with ⇧-click, press Space: both staged; Space again: both unstaged.
+6. **Section and all.** Click a repo section's checkbox: its files are staged. Click the header checkbox: everything
+   that can be staged is staged (the pointer too).
+7. **Pointer.** Click the libs/core pointer row: explanation, recorded 97ee6b6 vs checked out c16240b, "Recording it
+   adds 1 commit: Add token refresh". Stage Pointer → `git -C … diff --cached` in android-app shows the libs/core bump.
+   Open pointer-lab: libs/behind's pointer row can't be checked (tooltip explains the backwards move).
+8. **New file.** Click ic_lock.xml: all-green diff; check it → staged as a new file.
+9. **Discard.** Right-click LoginScreen.kt → Discard Changes…: sheet with the file and
+   `git --literal-pathspecs restore --source=HEAD --staged --worktree -- app/src/main/java/LoginScreen.kt`. Discard: the
+   file leaves the list; the Trash has "GitFuse discarded android-app …" with the edited LoginScreen.kt. Discard a new
+   icon file too (uses `git clean -f`).
+10. **Filter and sidebar.** Type "kt" in Filter files; click libs/core in the sidebar: only its section remains.
+11. **Live.** Edit a file in an editor: it appears/updates within ~1 s; a shown diff reloads.
+12. **Log.** Each stage/unstage/discard is a visible group with its exact command; "Show diff" groups are Background.
+
+### Next
+Phase 4: plan engine + cascade commit (the commit panel). Start a fresh session with the Phase 4 prompt.

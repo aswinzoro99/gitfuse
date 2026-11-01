@@ -67,6 +67,8 @@ It is built for the owner's personal daily use first; monetization and public re
   `open -n --env CFFIXED_USER_HOME=<scratch>/home --env GITFUSE_SNAPSHOT_DIR=<scratch>/shots
   [--env GITFUSE_DEBUG_OPEN=<path>[:+<path>]] [--env GITFUSE_DEBUG_SHOW_SWITCHER=<project>]
   [--env GITFUSE_DEBUG_SELECT=<project>:<repo path>] [--env GITFUSE_DEBUG_HIDE_LOG=1]
+  [--env GITFUSE_DEBUG_SELECT_CHANGE=<project>:<repo>:<file or pointer/<path>> [--env GITFUSE_DEBUG_STAGE_SELECTED=1]]
+  [--env GITFUSE_DEBUG_SHOW_DISCARD=<project>]
   build/Build/Products/Debug/GitFuse.app --args -ApplePersistenceIgnoreState YES [-didCompleteFirstLaunch NO]`.
   The app writes PNGs of each window every 1.5 s: `<window>.png`, `<window>-layers.png` and `<window>-sidebar.png`
   (the split view's sidebar is a glass panel, so its hosting views are composited separately; colors and vibrancy in
