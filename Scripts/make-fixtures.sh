@@ -22,6 +22,15 @@
 #
 # work/android-app-uninit is a plain clone of the same remote (feature/login, clean) whose 3 submodules
 # were never initialized: their folders exist but are empty.
+#
+# work/pointer-lab (remotes in <target>/remotes/lab/) covers the pointer-health states android-app doesn't.
+# The parent is on main, 1 local commit ahead of origin/main and 1 behind it. Each submodule is on main:
+#   libs/unpushed    parent records a commit that exists only locally            → pointerUnpushed
+#   libs/backwards   parent records an ancestor of what origin/main records      → pointerBackwards
+#   libs/behind      checkout 1 commit behind the recorded commit                → checkoutBehind
+#   libs/diverged    checkout and recorded commit have diverged (1 and 1)        → diverged
+#   libs/missing     parent records a commit the submodule never fetched         → unknown
+#   libs/unfetched   no remote-tracking refs (upstream "gone")                   → unknown
 set -euo pipefail
 
 ROOT="${1:-${TMPDIR:-/tmp}/gitfuse-fixtures}"
@@ -233,9 +242,88 @@ write "$W/libs/design-system/icons/ic_eye_off.xml" '<vector android:width="24dp"
 # --- clone whose submodules were never initialized ---------------------------------------
 git clone -q -b feature/login "$REMOTES/android-app.git" "$WORK/android-app-uninit"
 
+# --- pointer-lab: one submodule per remaining pointer-health state -------------------------
+LAB_SUBS=(unpushed backwards behind diverged missing unfetched)
+
+lab_sub() { # lab_sub <name> <commits>  → remote + seed with <commits> commits on main, pushed
+  new_repo "lab/$1"
+  local i
+  for ((i = 1; i <= $2; i++)); do
+    write "$SEED/lab/$1/notes.txt" "$1 change $i"
+    git -C "$SEED/lab/$1" add -A
+    commit "$SEED/lab/$1" "$1: change $i"
+  done
+  git -C "$SEED/lab/$1" push -q -u origin main
+}
+lab_sub unpushed 1
+lab_sub backwards 2
+lab_sub behind 2
+lab_sub diverged 2
+lab_sub missing 1
+lab_sub unfetched 1
+
+new_repo lab/pointer-lab
+L="$SEED/lab/pointer-lab"
+write "$L/README.md" '# pointer-lab' '' 'One submodule per pointer-health state.'
+git -C "$L" add -A
+commit "$L" "Initial lab"
+for name in "${LAB_SUBS[@]}"; do
+  git -C "$L" submodule add -q "$REMOTES/lab/$name.git" "libs/$name"
+done
+commit "$L" "Add submodules"
+git -C "$L" push -q -u origin main
+
+LW="$WORK/pointer-lab"
+git clone -q --recurse-submodules "$REMOTES/lab/pointer-lab.git" "$LW"
+git -C "$LW" config protocol.file.allow always
+for name in "${LAB_SUBS[@]}"; do
+  git -C "$LW/libs/$name" config protocol.file.allow always
+  git -C "$LW/libs/$name" switch -q main
+done
+
+# missing: the parent's remote moves libs/missing to a commit this clone's submodule never fetched,
+# and the clone pulls the parent without updating submodules.
+write "$SEED/lab/missing/notes.txt" "missing change 2"
+git -C "$SEED/lab/missing" add -A
+commit "$SEED/lab/missing" "missing: change 2"
+git -C "$SEED/lab/missing" push -q
+git -C "$L/libs/missing" pull -q --ff-only
+git -C "$L" add libs/missing
+commit "$L" "Bump missing"
+git -C "$L" push -q
+git -C "$LW" pull -q --ff-only --no-recurse-submodules
+
+# The parent's remote gets one more commit that the clone fetches but doesn't merge (parent ↓1).
+write "$L/README.md" '# pointer-lab' '' 'One submodule per pointer-health state.' 'See CLAUDE.md for the states.'
+git -C "$L" add -A
+commit "$L" "Describe the lab"
+git -C "$L" push -q
+git -C "$LW" fetch -q --no-recurse-submodules
+
+# unpushed: a local-only submodule commit, recorded by a local parent commit.
+write "$LW/libs/unpushed/notes.txt" "unpushed change 2 (local only)"
+git -C "$LW/libs/unpushed" add -A
+commit "$LW/libs/unpushed" "unpushed: local change"
+# backwards: a stale checkout recorded again (what `git commit -a` would do).
+git -C "$LW/libs/backwards" reset -q --hard HEAD~1
+git -C "$LW" add libs/unpushed libs/backwards
+commit "$LW" "Update pointers"
+# behind: checked out one commit behind the recorded commit.
+git -C "$LW/libs/behind" reset -q --hard HEAD~1
+# diverged: a local commit on top of the recorded commit's parent.
+git -C "$LW/libs/diverged" reset -q --hard HEAD~1
+write "$LW/libs/diverged/notes.txt" "diverged change 2 (local)"
+git -C "$LW/libs/diverged" add -A
+commit "$LW/libs/diverged" "diverged: local change"
+# unfetched: no remote-tracking refs at all, as if it had never been fetched.
+git -C "$LW/libs/unfetched" for-each-ref --format='%(refname)' refs/remotes/ | while read -r ref; do
+  git -C "$LW/libs/unfetched" update-ref --no-deref -d "$ref"
+done
+
 rm -rf "$SEED"
 
 echo "Fixtures ready."
 echo "  working repo: $W"
 echo "  uninit clone: $WORK/android-app-uninit"
+echo "  pointer lab:  $LW"
 echo "  remotes:      $REMOTES"
