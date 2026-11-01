@@ -1,0 +1,275 @@
+import Foundation
+
+/// One line of a hunk.
+public struct DiffLine: Hashable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        case context
+        case added
+        case removed
+        /// `\ No newline at end of file` after the line above it.
+        case noNewlineMarker
+    }
+
+    public var kind: Kind
+    /// The line without its `+`/`-`/space prefix and line ending. Invalid UTF-8 is shown with replacement characters;
+    /// patches are built from `Hunk.raw`, never from this text.
+    public var text: String
+    /// Line number in the old file (context and removed lines).
+    public var oldNumber: Int?
+    /// Line number in the new file (context and added lines).
+    public var newNumber: Int?
+}
+
+/// One `@@ … @@` hunk.
+public struct Hunk: Hashable, Sendable, Identifiable {
+    public var id: Int { index }
+    /// Position in the file's hunk list.
+    public var index: Int
+    public var oldStart: Int
+    public var oldCount: Int
+    public var newStart: Int
+    public var newCount: Int
+    /// Text after the second `@@` (git's function context), trimmed.
+    public var context: String
+    public var lines: [DiffLine]
+    /// The hunk's bytes exactly as git printed them, header included. Patches are built from these.
+    public var raw: Data
+
+    public var header: String { "@@ -\(oldStart),\(oldCount) +\(newStart),\(newCount) @@" }
+    public var additions: Int { lines.filter { $0.kind == .added }.count }
+    public var deletions: Int { lines.filter { $0.kind == .removed }.count }
+}
+
+/// The diff of one file, parsed from `git diff` patch output.
+public struct FileDiff: Hashable, Sendable {
+    public var oldPath: String?
+    public var newPath: String?
+    public var isNewFile: Bool
+    public var isDeletedFile: Bool
+    public var isBinary: Bool
+    public var oldMode: String?
+    public var newMode: String?
+    /// Rename or copy similarity, e.g. 87.
+    public var similarity: Int?
+    public var isRename: Bool
+    public var hunks: [Hunk]
+    /// The file header (`diff --git` … `+++` lines) exactly as git printed it; a hunk patch is this plus the hunk.
+    public var rawHeader: Data
+
+    public var additions: Int { hunks.map(\.additions).reduce(0, +) }
+    public var deletions: Int { hunks.map(\.deletions).reduce(0, +) }
+    public var lineCount: Int { hunks.map(\.lines.count).reduce(0, +) }
+    public var modeChanged: Bool { oldMode != nil && newMode != nil && oldMode != newMode }
+
+    /// A patch containing only `hunk`, for `git apply --cached` (or `--reverse`).
+    public func patch(for hunk: Hunk) -> Data {
+        var data = rawHeader
+        data.append(hunk.raw)
+        return data
+    }
+}
+
+/// Parses unified diff output from `git diff` (one or more files).
+///
+/// Unified diff is git's patch format (the input `git apply` reads), not prose: the parser reads headers and hunk
+/// lines by their fixed prefixes and keeps every hunk's bytes so patches can be rebuilt exactly.
+public enum DiffParser {
+    public static func parse(_ output: Data) -> [FileDiff] {
+        var files: [FileDiff] = []
+        var current: FileDiff?
+        var hunk: Hunk?
+        var oldLine = 0
+        var newLine = 0
+        var inHeader = false
+
+        func finishHunk() {
+            if let finished = hunk { current?.hunks.append(finished) }
+            hunk = nil
+        }
+        func finishFile() {
+            finishHunk()
+            if let finished = current { files.append(finished) }
+            current = nil
+        }
+
+        for rawLine in lines(of: output) {
+            let line = rawLine.content
+            if line.starts(with: Array("diff --git ".utf8)) || (current == nil && line.starts(with: Array("--- ".utf8))) {
+                finishFile()
+                current = FileDiff(oldPath: nil, newPath: nil, isNewFile: false, isDeletedFile: false, isBinary: false,
+                                   oldMode: nil, newMode: nil, similarity: nil, isRename: false, hunks: [], rawHeader: Data())
+                inHeader = true
+                if line.starts(with: Array("--- ".utf8)) {
+                    current?.rawHeader.append(rawLine.bytes)
+                    current?.oldPath = path(after: "--- ", in: line)
+                    continue
+                }
+                current?.rawHeader.append(rawLine.bytes)
+                continue
+            }
+            guard current != nil else { continue }
+
+            if line.starts(with: Array("@@ ".utf8)), let parsed = hunkHeader(line) {
+                finishHunk()
+                inHeader = false
+                hunk = Hunk(index: current!.hunks.count, oldStart: parsed.oldStart, oldCount: parsed.oldCount,
+                            newStart: parsed.newStart, newCount: parsed.newCount, context: parsed.context, lines: [],
+                            raw: rawLine.bytes)
+                oldLine = parsed.oldStart
+                newLine = parsed.newStart
+                continue
+            }
+
+            if inHeader {
+                current?.rawHeader.append(rawLine.bytes)
+                let text = String(decoding: line, as: UTF8.self)
+                if text.hasPrefix("new file mode ") {
+                    current?.isNewFile = true
+                    current?.newMode = String(text.dropFirst("new file mode ".count))
+                } else if text.hasPrefix("deleted file mode ") {
+                    current?.isDeletedFile = true
+                    current?.oldMode = String(text.dropFirst("deleted file mode ".count))
+                } else if text.hasPrefix("old mode ") {
+                    current?.oldMode = String(text.dropFirst("old mode ".count))
+                } else if text.hasPrefix("new mode ") {
+                    current?.newMode = String(text.dropFirst("new mode ".count))
+                } else if text.hasPrefix("similarity index ") {
+                    current?.similarity = Int(text.dropFirst("similarity index ".count).dropLast())
+                } else if text.hasPrefix("rename from ") {
+                    current?.isRename = true
+                    current?.oldPath = String(text.dropFirst("rename from ".count))
+                } else if text.hasPrefix("rename to ") {
+                    current?.newPath = String(text.dropFirst("rename to ".count))
+                } else if text.hasPrefix("Binary files ") || text == "GIT binary patch" {
+                    current?.isBinary = true
+                } else if text.hasPrefix("--- ") {
+                    if current?.oldPath == nil { current?.oldPath = path(after: "--- ", in: line) }
+                } else if text.hasPrefix("+++ ") {
+                    if current?.newPath == nil { current?.newPath = path(after: "+++ ", in: line) }
+                }
+                continue
+            }
+
+            guard hunk != nil, let first = line.first else { continue }
+            hunk?.raw.append(rawLine.bytes)
+            let text = String(decoding: line.dropFirst(), as: UTF8.self)
+            switch first {
+            case UInt8(ascii: "+"):
+                hunk?.lines.append(DiffLine(kind: .added, text: text, oldNumber: nil, newNumber: newLine))
+                newLine += 1
+            case UInt8(ascii: "-"):
+                hunk?.lines.append(DiffLine(kind: .removed, text: text, oldNumber: oldLine, newNumber: nil))
+                oldLine += 1
+            case UInt8(ascii: " "):
+                hunk?.lines.append(DiffLine(kind: .context, text: text, oldNumber: oldLine, newNumber: newLine))
+                oldLine += 1
+                newLine += 1
+            case UInt8(ascii: "\\"):
+                hunk?.lines.append(DiffLine(kind: .noNewlineMarker, text: String(decoding: line, as: UTF8.self),
+                                            oldNumber: nil, newNumber: nil))
+            default:
+                break
+            }
+        }
+        finishFile()
+        return files
+    }
+
+    /// Lines with their exact bytes (line ending included) and their content (without `\n`; a `\r` before it stays
+    /// in the bytes but is dropped from the content).
+    private static func lines(of data: Data) -> [(bytes: Data, content: Data.SubSequence)] {
+        var result: [(Data, Data.SubSequence)] = []
+        var start = data.startIndex
+        while start < data.endIndex {
+            let end = data[start...].firstIndex(of: 0x0A) ?? data.endIndex
+            let next = end < data.endIndex ? data.index(after: end) : end
+            var content = data[start..<end]
+            if content.last == 0x0D { content = content.dropLast() }
+            result.append((Data(data[start..<next]), content))
+            start = next
+        }
+        return result
+    }
+
+    private static func hunkHeader(_ line: Data.SubSequence) -> (oldStart: Int, oldCount: Int, newStart: Int, newCount: Int, context: String)? {
+        let text = String(decoding: line, as: UTF8.self)
+        guard let match = text.firstMatch(of: /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/),
+              let oldStart = Int(match.1), let newStart = Int(match.3)
+        else { return nil }
+        return (oldStart, match.2.flatMap { Int($0) } ?? 1, newStart, match.4.flatMap { Int($0) } ?? 1,
+                String(match.5).trimmingCharacters(in: .whitespaces))
+    }
+
+    /// `a/path`, `b/path` or `/dev/null` (nil). Quoted paths (git's C-style quoting) are unquoted.
+    private static func path(after prefix: String, in line: Data.SubSequence) -> String? {
+        var text = String(decoding: line.dropFirst(prefix.utf8.count), as: UTF8.self)
+        if let tab = text.firstIndex(of: "\t") { text = String(text[..<tab]) }
+        if text == "/dev/null" { return nil }
+        if text.hasPrefix("\""), text.hasSuffix("\""), text.count >= 2 { text = unquote(String(text.dropFirst().dropLast())) }
+        if text.hasPrefix("a/") || text.hasPrefix("b/") { text.removeFirst(2) }
+        return text
+    }
+
+    /// Reverses git's C-style path quoting (`\t`, `\n`, `\"`, `\\`, octal bytes).
+    static func unquote(_ text: String) -> String {
+        var bytes: [UInt8] = []
+        var iterator = Array(text.utf8).makeIterator()
+        while let byte = iterator.next() {
+            guard byte == UInt8(ascii: "\\"), let next = iterator.next() else {
+                bytes.append(byte)
+                continue
+            }
+            switch next {
+            case UInt8(ascii: "n"): bytes.append(0x0A)
+            case UInt8(ascii: "t"): bytes.append(0x09)
+            case UInt8(ascii: "r"): bytes.append(0x0D)
+            case UInt8(ascii: "\""): bytes.append(0x22)
+            case UInt8(ascii: "\\"): bytes.append(0x5C)
+            case UInt8(ascii: "0")...UInt8(ascii: "7"):
+                var value = Int(next - UInt8(ascii: "0"))
+                for _ in 0..<2 {
+                    guard let digit = iterator.next() else { break }
+                    value = value * 8 + Int(digit - UInt8(ascii: "0"))
+                }
+                bytes.append(UInt8(truncatingIfNeeded: value))
+            default:
+                bytes.append(next)
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+}
+
+/// `git diff --numstat -z` output: per path, lines added and deleted (nil for binary files).
+public enum NumstatParser {
+    public struct Entry: Hashable, Sendable {
+        public var additions: Int?
+        public var deletions: Int?
+    }
+
+    /// Keyed by the (new) path.
+    public static func parse(_ output: Data) -> [String: Entry] {
+        var result: [String: Entry] = [:]
+        let fields = output.split(separator: 0, omittingEmptySubsequences: false)
+        var index = fields.startIndex
+        while index < fields.endIndex {
+            let field = fields[index]
+            index += 1
+            guard !field.isEmpty else { continue }
+            // "added\tdeleted\tpath", or "added\tdeleted\t" followed by NUL old NUL new for renames.
+            let parts = field.split(separator: 0x09, maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count == 3 else { continue }
+            let entry = Entry(additions: Int(String(decoding: parts[0], as: UTF8.self)),
+                              deletions: Int(String(decoding: parts[1], as: UTF8.self)))
+            if parts[2].isEmpty {
+                guard index + 1 < fields.endIndex else { break }
+                let newPath = String(decoding: fields[index + 1], as: UTF8.self)
+                index += 2
+                result[newPath] = entry
+            } else {
+                result[String(decoding: parts[2], as: UTF8.self)] = entry
+            }
+        }
+        return result
+    }
+}

@@ -121,7 +121,7 @@ import Testing
         let records = await sink.records
         #expect(records.allSatisfy { $0.commandClass == .readOnly && $0.environment["GIT_OPTIONAL_LOCKS"] == "0" })
         #expect(records.contains {
-            $0.commandLine == "git -C libs/core status --porcelain=v2 --branch -z --untracked-files=normal --ignore-submodules=all"
+            $0.commandLine == "git -C libs/core status --porcelain=v2 --branch -z --untracked-files=all --ignore-submodules=all"
         })
     }
 

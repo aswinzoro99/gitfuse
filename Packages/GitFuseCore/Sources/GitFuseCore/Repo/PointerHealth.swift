@@ -93,6 +93,10 @@ public struct PointerReport: Codable, Hashable, Sendable {
     /// The recorded commit is older than (an ancestor of) the one the parent's upstream records; nil = not checked.
     public var movesBackwards: Bool?
     public var unknownReasons: [PointerUnknownReason]
+    /// The newest commits in the checkout that the recorded commit doesn't have (what recording the pointer adds).
+    public var aheadCommits: [CommitSummary] = []
+    /// The newest commits in the recorded commit that the checkout doesn't have (what recording it would drop).
+    public var behindCommits: [CommitSummary] = []
 
     public init(recorded: String?, staged: String? = nil, checkedOut: String?, commitsAhead: Int = 0, commitsBehind: Int = 0,
                 recordedOnRemote: Bool? = nil, parentUpstream: String? = nil, upstreamRecorded: String? = nil,
@@ -222,6 +226,16 @@ public actor PointerFactsCache {
     private var ancestry: [PairKey: Bool] = [:]
     private var onRemote: [String: [String: Bool]] = [:]
     private var hasRemoteRefs: [String: Bool] = [:]
+    private var summaries: [PairKey: [CommitSummary]] = [:]
+
+    func summaries(_ repository: String, _ from: String, _ to: String) -> [CommitSummary]? {
+        summaries[PairKey(repository: repository, first: from, second: to)]
+    }
+
+    func setSummaries(_ repository: String, _ from: String, _ to: String, _ value: [CommitSummary]) {
+        summaries[PairKey(repository: repository, first: from, second: to)] = value
+    }
+
     /// Commits known to exist in a repository (absent ones aren't remembered: a fetch may bring them).
     private var present: [String: Set<String>] = [:]
 
@@ -317,6 +331,12 @@ public struct PointerChecker: Sendable {
             case .success(let counts):
                 report.commitsBehind = counts.behind
                 report.commitsAhead = counts.ahead
+                if counts.ahead > 0 {
+                    report.aheadCommits = await summaries(from: recorded, to: checkedOut, in: submodule, action: action)
+                }
+                if counts.behind > 0 {
+                    report.behindCommits = await summaries(from: checkedOut, to: recorded, in: submodule, action: action)
+                }
             case .failure(let failure):
                 report.unknownReasons.append(.gitFailed(failure.message))
             }
@@ -375,6 +395,16 @@ public struct PointerChecker: Sendable {
         let value = (behind: numbers[0], ahead: numbers[1])
         await cache.setRelation(submodule, recorded, head, value)
         return .success(value)
+    }
+
+    /// Up to 20 commits in `from..to`, newest first (empty when git can't list them; the counts still stand).
+    private func summaries(from: String, to: String, in submodule: String, action: ActionContext) async -> [CommitSummary] {
+        if let cached = await cache.summaries(submodule, from, to) { return cached }
+        guard case .success(let loaded) = await CommitSummaryLoader.load("\(from)..\(to)", in: submodule, root: root,
+                                                                         runner: runner, action: action)
+        else { return [] }
+        await cache.setSummaries(submodule, from, to, loaded.commits)
+        return loaded.commits
     }
 
     /// nil when the submodule has no remote-tracking refs at all.

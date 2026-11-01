@@ -17,6 +17,9 @@ public struct AppPaths: Sendable, Hashable {
 
     public var recentProjectsFile: URL { root.appending(path: "recent-projects.json") }
 
+    /// Hunk patches GitFuse applied with `git apply --cached`, kept 30 days so logged commands can be re-run.
+    public var patchDirectory: URL { root.appending(path: "patches", directoryHint: .isDirectory) }
+
     public func logDirectory(_ scope: LogScope) -> URL {
         root.appending(path: "logs", directoryHint: .isDirectory).appending(path: scope.folderName, directoryHint: .isDirectory)
     }

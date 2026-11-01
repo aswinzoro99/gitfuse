@@ -11,6 +11,10 @@ public struct ProjectStatusSnapshot: Hashable, Sendable {
     public var pointers: [String: PointerReport]
     /// Repository path → when it last fetched (the time `FETCH_HEAD` was written).
     public var lastFetched: [String: Date]
+    /// Repository path → lines added/deleted per changed path since the last commit (staged and unstaged together).
+    public var lineCounts: [String: [String: NumstatParser.Entry]]
+    /// Repository path → how many times its status was read; views reload a shown diff when it changes.
+    public var revisions: [String: Int]
     public var refreshedAt: Date?
     public var isRefreshing: Bool
 
@@ -20,6 +24,8 @@ public struct ProjectStatusSnapshot: Hashable, Sendable {
         failures = [:]
         pointers = [:]
         lastFetched = [:]
+        lineCounts = [:]
+        revisions = [:]
         refreshedAt = nil
         isRefreshing = false
     }
@@ -221,6 +227,18 @@ public actor ProjectStatusEngine {
             }
         }
 
+        // 1b. Line counts for repositories with tracked changes (`diff HEAD --numstat`).
+        let counted = targets.filter { node in
+            guard let status = snapshot.statuses[node.path], status.headCommit != nil else { return false }
+            return status.changes.contains { !$0.isUntracked }
+        }.map(\.path)
+        let counts = await Self.readLineCounts(counted, root: graph.root, runner: runner, context: context)
+        if Task.isCancelled { return }
+        for node in targets {
+            snapshot.lineCounts[node.path] = counts[node.path] ?? [:]
+            snapshot.revisions[node.path, default: 0] += 1
+        }
+
         // 2. The pointers each refreshed parent records.
         let parents = targets.filter { !$0.children.isEmpty && snapshot.statuses[$0.path] != nil }
         let currentStatuses = snapshot.statuses
@@ -302,6 +320,27 @@ public actor ProjectStatusEngine {
         }
     }
 
+    private nonisolated static func readLineCounts(_ paths: [String], root: URL, runner: GitRunner,
+                                                   context: ActionContext) async -> [String: [String: NumstatParser.Entry]] {
+        await withTaskGroup(of: (String, [String: NumstatParser.Entry]?).self) { group in
+            for path in paths {
+                group.addTask {
+                    let arguments = GitRunner.arguments(inRepository: path, [
+                        "diff", "HEAD", "--numstat", "-z", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
+                        "--find-renames", "--ignore-submodules=all",
+                    ])
+                    guard let result = try? await runner.run(arguments, in: root, action: context), result.succeeded else {
+                        return (path, nil)
+                    }
+                    return (path, NumstatParser.parse(result.stdout))
+                }
+            }
+            var results: [String: [String: NumstatParser.Entry]] = [:]
+            for await (path, counts) in group { results[path] = counts }
+            return results
+        }
+    }
+
     private nonisolated static func readStatuses(_ paths: [String], root: URL, runner: GitRunner,
                                                  context: ActionContext) async -> [(String, Result<RepoStatus, StatusFailure>)] {
         await withTaskGroup(of: (String, Result<RepoStatus, StatusFailure>).self) { group in
@@ -339,6 +378,7 @@ public actor ProjectStatusEngine {
         snapshot.failures = snapshot.failures.filter { paths.contains($0.key) }
         snapshot.pointers = snapshot.pointers.filter { graph[$0.key]?.isInitialized == true }
         snapshot.lastFetched = snapshot.lastFetched.filter { paths.contains($0.key) }
+        snapshot.lineCounts = snapshot.lineCounts.filter { paths.contains($0.key) }
         parentPointers = parentPointers.filter { paths.contains($0.key) }
     }
 

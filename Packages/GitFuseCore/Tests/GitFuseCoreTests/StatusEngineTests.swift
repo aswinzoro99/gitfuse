@@ -149,8 +149,9 @@ import Testing
         await engine.waitUntilIdle()
 
         let core = await sink.records.filter { $0.action.title == "Just core" }
-        #expect(core.map(\.repository) == ["libs/core"])  // its status; its pointer facts are cached
-        #expect(core.first?.arguments.contains("status") == true)
+        // Its status and line counts; its pointer facts are cached.
+        #expect(core.map(\.repository) == ["libs/core", "libs/core"])
+        #expect(core.compactMap { CommandClassifier.classify($0.arguments).subcommand } == ["status", "diff"])
         #expect(!core.contains { $0.action.isBackground })
         #expect(await engine.current.pointers["libs/core"]?.health == .submoduleAhead)
     }
