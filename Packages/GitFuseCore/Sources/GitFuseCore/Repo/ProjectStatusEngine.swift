@@ -228,10 +228,11 @@ public actor ProjectStatusEngine {
         }
 
         // 1b. Line counts for repositories with tracked changes (`diff HEAD --numstat`).
-        let counted = targets.filter { node in
-            guard let status = snapshot.statuses[node.path], status.headCommit != nil else { return false }
-            return status.changes.contains { !$0.isUntracked }
-        }.map(\.path)
+        let counted = targets.compactMap { node -> (String, [String])? in
+            guard let status = snapshot.statuses[node.path], status.headCommit != nil else { return nil }
+            let paths = status.changes.filter { !$0.isUntracked }.flatMap { [$0.path, $0.originalPath].compactMap { $0 } }
+            return paths.isEmpty ? nil : (node.path, paths)
+        }
         let counts = await Self.readLineCounts(counted, root: graph.root, runner: runner, context: context)
         if Task.isCancelled { return }
         for node in targets {
@@ -320,15 +321,18 @@ public actor ProjectStatusEngine {
         }
     }
 
-    private nonisolated static func readLineCounts(_ paths: [String], root: URL, runner: GitRunner,
+    /// `diff HEAD --numstat` limited to the changed paths (so git doesn't scan the whole working tree again); without
+    /// a pathspec when there are very many.
+    private nonisolated static func readLineCounts(_ repositories: [(String, [String])], root: URL, runner: GitRunner,
                                                    context: ActionContext) async -> [String: [String: NumstatParser.Entry]] {
         await withTaskGroup(of: (String, [String: NumstatParser.Entry]?).self) { group in
-            for path in paths {
+            for (path, changed) in repositories {
                 group.addTask {
+                    let pathspec = changed.count <= 200 ? ["--"] + changed : []
                     let arguments = GitRunner.arguments(inRepository: path, [
-                        "diff", "HEAD", "--numstat", "-z", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
-                        "--find-renames", "--ignore-submodules=all",
-                    ])
+                        "--literal-pathspecs", "diff", "HEAD", "--numstat", "-z", "--no-color", "--no-ext-diff", "--no-textconv",
+                        "--no-relative", "--find-renames", "--ignore-submodules=all",
+                    ] + pathspec)
                     guard let result = try? await runner.run(arguments, in: root, action: context), result.succeeded else {
                         return (path, nil)
                     }
