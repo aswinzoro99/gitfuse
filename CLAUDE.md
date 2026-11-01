@@ -66,11 +66,18 @@ It is built for the owner's personal daily use first; monetization and public re
 - Looking at the UI without screen-recording permission (Debug builds, `GitFuse/App/DebugHarness.swift`):
   `open -n --env CFFIXED_USER_HOME=<scratch>/home --env GITFUSE_SNAPSHOT_DIR=<scratch>/shots
   [--env GITFUSE_DEBUG_OPEN=<path>[:+<path>]] [--env GITFUSE_DEBUG_SHOW_SWITCHER=<project>]
-  build/Build/Products/Debug/GitFuse.app [--args -didCompleteFirstLaunch NO]`. The app writes a PNG of each window
-  every 1.5 s. `CFFIXED_USER_HOME` isolates Application Support but **not preferences** (they go through cfprefsd and
-  are shared with the owner's copy), so override preferences with `--args -key value` (read-only) instead of changing
-  them. Quit the test copy with `NSRunningApplication.terminate` for its pid (not `kill`), so its saved windows are
-  discarded. Liquid Glass (toolbar items, popover and alert backgrounds) doesn't render in these snapshots.
+  [--env GITFUSE_DEBUG_SELECT=<project>:<repo path>] [--env GITFUSE_DEBUG_HIDE_LOG=1]
+  build/Build/Products/Debug/GitFuse.app --args -ApplePersistenceIgnoreState YES [-didCompleteFirstLaunch NO]`.
+  The app writes PNGs of each window every 1.5 s: `<window>.png`, `<window>-layers.png` and `<window>-sidebar.png`
+  (the split view's sidebar is a glass panel, so its hosting views are composited separately; colors and vibrancy in
+  that capture aren't reliable). `CFFIXED_USER_HOME` isolates Application Support but **not preferences** (they go
+  through cfprefsd and are shared with the owner's copy), so override preferences with `--args -key value` (read-only)
+  instead of changing them. **Always pass `-ApplePersistenceIgnoreState YES`**: otherwise macOS restores the owner's
+  project tabs into the test copy (and it reads those real repos). Never launch the binary directly without the
+  `--env` isolation. Quit the test copy with `NSRunningApplication.terminate` for its pid (not `kill`). Liquid Glass
+  (toolbar items, popover and alert backgrounds) doesn't render in these snapshots.
+- Status timings on any repo (read-only): `GITFUSE_BENCH_REPO=<path> swift test --package-path Packages/GitFuseCore
+  --filter StatusPerformance` (`GITFUSE_BENCH_GIT` picks another git).
 
 ## Architecture rules (non-negotiable)
 
@@ -79,7 +86,8 @@ It is built for the owner's personal daily use first; monetization and public re
 2. **Every invocation produces a `CommandRecord`**: argv, working directory, start time, duration, exit code,
    stdout/stderr, and the user action it belongs to. Commands are displayed as copy-pasteable shell lines
    (proper quoting) and must be exactly what ran. Background refreshes (status after FSEvents/focus) are
-   recorded too, but grouped under a "Background" action that the Command log hides by default.
+   recorded too, but grouped under a "Background" action that the Command log hides by default. Background
+   records have their own memory budget (last 2,000) and only failed ones are written to disk.
 3. **Four command classes** (`CommandClassifier`; anything it doesn't recognise counts as `historyOrRemote`):
    - `readOnly` (status, log, diff, rev-parse…): run freely; use `GIT_OPTIONAL_LOCKS=0` so background
      refreshes don't fight the user's terminal for `index.lock`.
@@ -128,15 +136,21 @@ It is built for the owner's personal daily use first; monetization and public re
   - `libs/design-system` (branch `main`, clean) with nested `libs/design-system/icons` (branch `main`, 3 new files)
   - Each repo has its own bare "remote" so fetch/pull/push can be tested.
   - `<dir>/work/android-app-uninit`: a plain clone of the same remote whose 3 submodules were never initialized.
+  - `<dir>/work/pointer-lab` (remotes in `<dir>/remotes/lab/`): parent on `main`, 1 ahead and 1 behind origin, with one
+    submodule per remaining pointer state: `libs/unpushed`, `libs/backwards`, `libs/behind` (checkoutBehind),
+    `libs/diverged`, `libs/missing` (unknown: recorded commit not fetched), `libs/unfetched` (unknown: no remote refs).
 
 ## Domain glossary
 
 - **Superproject / parent:** the repo containing submodules.
 - **Recorded pointer:** the commit the parent records for a submodule (gitlink, mode 160000).
-- **Pointer health states:** `inSync`, `submoduleAhead` (submodule HEAD has commits not recorded in parent),
-  `pointerUnpushed` (parent records a commit not on the submodule's remote), `pointerBackwards`
-  (recorded commit is an ancestor of what the remote parent records), `detached`, `uninitialized`, `unknown`
-  (not enough fetched data to decide).
+- **Pointer health states:** `inSync`, `submoduleAhead` ("not recorded": submodule HEAD has commits not recorded in
+  parent), `checkoutBehind` (checkout is older than the recorded commit, e.g. after pulling the parent without
+  updating submodules; committing the parent with `-a` would move the pointer backwards), `diverged` (each has commits
+  the other doesn't), `pointerUnpushed` (parent records a commit not on the submodule's remote-tracking refs),
+  `pointerBackwards` (recorded commit is an ancestor of what the parent's upstream records), `unknown` (not enough
+  fetched data to decide). A row shows the most serious one. **Detached** and **uninitialized** are HEAD states,
+  shown next to pointer health (a detached submodule can match its pointer exactly).
 - **Plan:** an ordered list of steps; each step = repo + argv list + plain-English explanation + risk level.
 - **Cascade commit:** commit selected submodules deepest-first, then commit the parent with updated pointers.
 - **Sequence:** a saved, named list of steps (git commands, GitFuse actions, pauses) the owner can re-run;

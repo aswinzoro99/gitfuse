@@ -192,3 +192,129 @@ them in Finder). Build and run the GitFuse scheme.
 ### Next
 Phase 2: repo tree sidebar with live status and pointer health. Start a fresh session with the Phase 2 prompt from
 `docs/PHASES.md`.
+
+## Phase 2 — Repo tree + live status ✅ (2026-11-01)
+
+### Built
+**GitFuseCore** (113 tests incl. one opt-in timing test; `swift test --package-path Packages/GitFuseCore` and the Xcode
+scheme both pass):
+- `RepoStatus`: parses `status --porcelain=v2 --branch -z --untracked-files=normal --ignore-submodules=all` (branch or
+  detached, HEAD, upstream, ↑↓, upstream gone, staged/modified/untracked/conflicted counts; renames, unicode and
+  newline paths). Every repo gets its own status, so the parent skips submodules and nothing is scanned twice.
+- `RepoGraph` / `RepoGraphBuilder`: the submodule tree at every depth from each repo's `.gitmodules`, with each repo's
+  git directory (`rev-parse --show-toplevel --absolute-git-dir`), uninitialized submodules kept as leaves. Replaces the
+  opener's Phase 1 scan; `RepoAssessment` now carries the graph. An unreadable `.gitmodules` counts as no submodules.
+- `PointerHealth` / `PointerChecker`: gitlinks from the parent's HEAD, index and upstream (`ls-tree`/`ls-files --stage`,
+  literal pathspecs limited to the submodules), then in the submodule `rev-parse --verify --quiet`,
+  `rev-list --left-right --count`, `for-each-ref --contains … refs/remotes/`, `merge-base --is-ancestor`. Missing data
+  → `unknown` with a reason, never a guess. `PointerFactsCache` keeps ancestry facts forever and remote facts until the
+  submodule's remote refs change, so a steady-state refresh runs only `status`. `PointerExplanation` has the plain-
+  English text for tooltips and the detail pane.
+- `ProjectStatusEngine` (actor): refreshes all repos or only the ones a change touched, in parallel (GitRunner caps
+  processes at 8); requests arriving mid-refresh merge into one follow-up; file events debounced (0.5 s quiet, 3 s at
+  most during continuous changes); `stop()` cancels. `ChangeClassifier` maps FSEvents paths to repos (innermost repo
+  wins; in git directories only HEAD, index, refs, packed-refs, FETCH_HEAD, merge/rebase state count; objects, logs and
+  `*.lock` are ignored; `.gitmodules`/`.git` changes rebuild the tree). `FileWatcher`: FSEvents, file-level, on the
+  project folder plus git directories outside it.
+- `ProjectHealthSummary`: counts + one headline (blocked → attention → unknown → "In sync"), stored with recent projects.
+- Command log: `CommandRecordWindow` gives background records their own budget (2,000) next to the 5,000 for user
+  actions; only failed background commands are written to disk. The drawer applies log changes in batches (~10/s).
+
+**App**
+- Project window = `NavigationSplitView`: sidebar | main area, Command log drawer under the main area.
+- Sidebar (board 1): "All repos" with the change count; the tree (expanded, collapsible) with two-line rows: name +
+  changed-file count; branch or red "Detached · a1b2c3d" chip, ↑↓, pointer health (icon + color + label, explanation in
+  the tooltip); the root shows "N to record". Uninitialized rows say so. Legend (the design's three states plus any
+  state present; collapsible) and "Fetched … · status … · git 2.54" footer.
+- Main area: "All repos" shows the project checklist (changed files, push/pull, pointers, detached HEADs, uninitialized,
+  unreadable) with the headline badge, or "Everything's in sync" (board 7b) when it is. A selected repo shows branch,
+  commit, upstream ↑↓, last fetch, change counts, its pointer (state, explanation, recorded/staged/checked-out commits,
+  on remote, what the parent's upstream records) and its submodules.
+- Refresh: FSEvents (as above), when GitFuse becomes active (at most every 2 s), and Project › Refresh Status (⌘R, a
+  user action that also re-reads the submodule tree).
+- Welcome window: headline badge per project (live for open ones; closed ones keep the last known one, dimmed, with "as
+  of" in the tooltip). Project switcher: status dot colored by the headline, subtitle "branch · headline".
+- Command log header goes icon-only when the drawer is narrow (it now sits next to the sidebar).
+- DebugHarness: sidebar/layer captures, `GITFUSE_DEBUG_SELECT`, `GITFUSE_DEBUG_HIDE_LOG`, `GITFUSE_DEBUG_DUMP_VIEWS`.
+
+**Fixtures:** `work/pointer-lab` with one submodule per remaining pointer state (see CLAUDE.md).
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Refresh | 0.5 s after the last change (3 s max during continuous changes), only the repos that changed; plus on app activation; ⌘R for everything incl. the tree |
+| Untracked files | Counted, `--untracked-files=normal` (a new folder counts once); ignored folders are skipped by git |
+| Real monorepo timing | Allowed (read-only), **path not given yet** — run the timing test below when convenient |
+| Sidebar rows | Two lines as in the mockup; explanations in tooltips |
+| Unknown | Gray "?" + "unknown", tooltip says what's missing |
+| New pointer states | `checkoutBehind` and `diverged` (amber) added (owner: "you decide" → recommendation). Detached/uninitialized are HEAD states shown next to pointer health |
+| Background log | Last 2,000 in memory, only failures on disk |
+| Welcome badges | Live for open projects, last known for closed ones (no status runs for closed projects) |
+| Headline order | Blocked (unreadable, conflicts, backwards, unpushed, detached) before attention (to push, to record, stale checkouts, not initialized, to pull, changes) before unknown. So the fixture shows "1 detached" where board 9 shows "6 to push" |
+| "Recorded" pointer | The parent's last commit; a different index entry is reported as "staged" |
+| Parent's backwards check | Against the parent branch's upstream; skipped (not unknown) when the branch has no upstream |
+| Detached rows | No "↑– ↓–" (nothing to compare with; saves room for the chip) |
+
+### Timings (synthetic monorepo: 41 repos, ~60k files, built in the scratchpad)
+| Refresh | Time | Commands |
+|---|---|---|
+| Open (tree) | 0.13 s | 44 |
+| First full refresh | 1.06 s | 164 (root status 0.75 s cold) |
+| Later full refresh | 0.36 s | 44 (one status each + the parent's gitlinks) |
+| One submodule | 0.011 s | 1 |
+| Root only | 0.25 s | 4 |
+
+On a real monorepo: `GITFUSE_BENCH_REPO=<path> swift test --package-path Packages/GitFuseCore --filter StatusPerformance`
+(read-only; uses your git config, so `core.fsmonitor`/`core.untrackedCache` apply if you use them).
+
+### Known issues / notes
+- **Not measured on the owner's monorepo** (no path yet). The root repo's status dominates; for very large trees,
+  `core.fsmonitor=true` + `core.untrackedCache=true` in the owner's own config would help (GitFuse never sets them).
+- **Snapshots:** NavigationSplitView content doesn't draw through `cacheDisplay` of the window and the sidebar is a glass
+  panel; DebugHarness composites the sidebar's hosting views separately. In that capture primary text looks dark and
+  colors in the key window look gray — verify colors on screen (checklist). Toolbar items still don't render.
+- **Layout gotcha:** never put `fixedSize(horizontal: false, vertical: true)` text in a non-scrolling part of the sidebar:
+  the window's zero-width minimum-size pass made the whole window 3,664 pt tall.
+- Gitlinks that aren't listed in `.gitmodules` aren't found (finding them means listing every file).
+- Linked worktrees: their common git directory's refs aren't watched; the activation refresh catches up.
+- Merge/rebase in progress isn't shown yet (Phase 4 pre-flight). Uninitialized submodules' recorded pointers aren't shown.
+- The Phase 1 launch-time branch check of closed recent projects (one `symbolic-ref` each) still runs; decision 8 only
+  stopped status runs. Remove it if "no git at all for closed projects" was meant.
+- Pointer explanations suggest no commands yet (the fixes become one-click plans in Phase 4).
+- During this phase a test copy launched without `-ApplePersistenceIgnoreState` restored the owner's portfolio and sift
+  tabs (read-only open commands ran on them), and one copy ran briefly without isolation (read-only branch checks of
+  recent projects; nothing was written: Application Support files unchanged). CLAUDE.md now says to always pass it.
+
+### Manual test checklist
+Setup: `Scripts/make-fixtures.sh` (fixtures in `$TMPDIR/gitfuse-fixtures`). Build and run the GitFuse scheme.
+
+1. **Sidebar.** Open `work/android-app`. Sidebar: "All repos · 7 changes"; android-app `1`, feature/login ↑0 ↓0,
+   amber "1 to record"; libs/core `2`, ↑1 ↓0, amber "not recorded"; libs/network `1`, red "Detached · 0ee96c5", green
+   "in sync"; libs/design-system clean, "in sync"; icons `3`, "in sync". Colors are green/amber/red as described, each
+   with an icon. Hover each label: plain-English tooltip.
+2. **Overview.** "All repos" selected: android-app, "feature/login · 5 repos", red "1 detached" badge, checklist
+   (7 changed files in 4 of 5 repos · 1 to push · 1 not recorded · 1 detached HEAD libs/network).
+3. **Repo details.** Click libs/core: branch, commit, upstream origin/feature/login ↑1 ↓0, last fetch "not since it was
+   cloned", 2 modified, pointer "not recorded" with "1 commit ahead". Click icons: "Submodule of libs/design-system
+   (nested)".
+4. **Live update.** In Terminal: `echo x >> "$TMPDIR/gitfuse-fixtures/work/android-app/libs/design-system/src/Colors.kt"`.
+   Within ~1 s design-system shows `1` and All repos `8 changes`. `git -C … checkout -- src/Colors.kt` → back to clean.
+5. **Commit in Terminal.** `cd …/libs/design-system/icons && git add -A && git commit -m icons` → icons ↑1, design-system
+   gets "not recorded"… (icons' row shows "not recorded"). Rebuild fixtures afterwards.
+6. **Every state.** Open `work/pointer-lab`: unpushed (red), backwards (red), behind (amber), diverged (amber), missing
+   and unfetched (gray unknown); headline "1 pointer backwards"; legend lists all seven states. Select libs/backwards:
+   the explanation names both commits and origin/main.
+7. **Responsiveness.** While refreshing (⌘R), scroll the sidebar and resize the window: no beachball. The footer shows
+   a small spinner during the refresh.
+8. **Background log.** Command log › Background shows "Refresh status · …" groups; without it they're hidden ("N
+   background commands hidden").
+9. **Badges.** Welcome window (⇧⌘1): pointer-lab "1 pointer backwards", android-app "1 detached". Close android-app's
+   tab: its badge dims and the tooltip says "as of …". Project switcher: red dots and "feature/login · 1 detached".
+10. **Uninitialized.** Open `work/android-app-uninit`: banner + rows "not initialized"; select one → the single
+    `git submodule update --init --recursive -- libs/core` command with Copy.
+11. **Activation.** Change a fixture file while GitFuse is in the background, switch back: updated immediately.
+12. **Dark/light.** Switch appearance: badges, chips and the legend stay readable.
+
+### Next
+Phase 3: flat changes list + diffs + staging (the main area's checklist becomes the changes list). Start a fresh
+session with the Phase 3 prompt from `docs/PHASES.md`. Still open from Phase 2: the monorepo timing run.
