@@ -51,6 +51,8 @@ public struct FileDiff: Hashable, Sendable {
     public var newMode: String?
     /// Rename or copy similarity, e.g. 87.
     public var similarity: Int?
+    /// The mode on the `index a..b <mode>` line (unchanged-mode files, e.g. 160000 for a submodule pointer).
+    public var indexMode: String?
     public var isRename: Bool
     public var hunks: [Hunk]
     /// The file header (`diff --git` … `+++` lines) exactly as git printed it; a hunk patch is this plus the hunk.
@@ -101,7 +103,7 @@ public enum DiffParser {
             if line.starts(with: Array("diff --git ".utf8)) || (current == nil && line.starts(with: Array("--- ".utf8))) {
                 finishFile()
                 current = FileDiff(oldPath: nil, newPath: nil, isNewFile: false, isDeletedFile: false, isBinary: false,
-                                   oldMode: nil, newMode: nil, similarity: nil, isRename: false, hunks: [], rawHeader: Data())
+                                   oldMode: nil, newMode: nil, similarity: nil, indexMode: nil, isRename: false, hunks: [], rawHeader: Data())
                 inHeader = true
                 if line.starts(with: Array("--- ".utf8)) {
                     current?.rawHeader.append(rawLine.bytes)
@@ -142,6 +144,8 @@ public enum DiffParser {
                     current?.oldMode = String(text.dropFirst("old mode ".count))
                 } else if text.hasPrefix("new mode ") {
                     current?.newMode = String(text.dropFirst("new mode ".count))
+                } else if text.hasPrefix("index "), let mode = text.split(separator: " ").dropFirst(2).first {
+                    current?.indexMode = String(mode)
                 } else if text.hasPrefix("similarity index ") {
                     current?.similarity = Int(text.dropFirst("similarity index ".count).dropLast())
                 } else if text.hasPrefix("rename from ") {

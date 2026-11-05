@@ -73,6 +73,7 @@ private struct AppCommands: Commands {
     let model: AppModel
     @FocusedValue(\.projectSession) private var session
     @FocusedBinding(\.commandLogVisible) private var commandLogVisible
+    @FocusedBinding(\.mainMode) private var mainMode
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -105,6 +106,26 @@ private struct AppCommands: Commands {
             .disabled(session == nil)
             Button("Refresh Status") { session?.refreshAll() }
                 .keyboardShortcut("r")
+                .disabled(session?.assessment == nil)
+            Divider()
+            Button("Changes") { mainMode = .changes }
+                .keyboardShortcut("1", modifiers: [.command, .control])
+                .disabled(mainMode == nil)
+            Button("History") { mainMode = .history }
+                .keyboardShortcut("2", modifiers: [.command, .control])
+                .disabled(mainMode == nil)
+            Button("Branches") { mainMode = .branches }
+                .keyboardShortcut("3", modifiers: [.command, .control])
+                .disabled(mainMode == nil)
+            Divider()
+            Button("Fetch All") { if let session { Task { await session.fetchAll() } } }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(session?.assessment == nil)
+            Button("Pull All…") { session?.beginSync(.pull) }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .disabled(session?.assessment == nil)
+            Button("Push…") { session?.beginSync(.push) }
+                .keyboardShortcut("u", modifiers: [.command, .shift])
                 .disabled(session?.assessment == nil)
             Divider()
             ForEach(Array(model.orderedSessions.prefix(9).enumerated()), id: \.element.id) { index, project in

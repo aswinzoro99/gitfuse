@@ -37,10 +37,26 @@ struct ProjectWindowRoot: View {
     }
 }
 
+/// What the main area shows.
+enum MainMode: String, CaseIterable, Identifiable {
+    case changes, history, branches
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .changes: "Changes"
+        case .history: "History"
+        case .branches: "Branches"
+        }
+    }
+}
+
 struct ProjectWindow: View {
-    let session: ProjectSession
+    @Bindable var session: ProjectSession
     @Environment(AppModel.self) private var appModel
     @SceneStorage("showsCommandLog") private var showsCommandLog = true
+    @SceneStorage("mainMode") private var mainMode = MainMode.changes
     @State private var columnVisibility = NavigationSplitViewVisibility.all
 
     var body: some View {
@@ -49,7 +65,11 @@ struct ProjectWindow: View {
         } detail: {
             DrawerSplit(isOpen: showsCommandLog) {
                 if case .ready = session.state {
-                    ChangesWorkspace(session: session)
+                    switch mainMode {
+                    case .changes: ChangesWorkspace(session: session)
+                    case .history: HistoryWorkspace(session: session)
+                    case .branches: BranchesWorkspace(session: session)
+                    }
                 } else {
                     ProjectDetail(session: session)
                 }
@@ -75,6 +95,13 @@ struct ProjectWindow: View {
                     }
                 }
             }
+            ToolbarItem(placement: .automatic) {
+                Picker("View", selection: $mainMode) {
+                    ForEach(MainMode.allCases) { mode in Text(mode.title).tag(mode) }
+                }
+                .pickerStyle(.segmented)
+                .help("Changes ⌃⌘1 · History ⌃⌘2 · Branches ⌃⌘3")
+            }
             ToolbarItemGroup(placement: .automatic) {
                 SyncToolbarButtons(session: session)
             }
@@ -97,8 +124,22 @@ struct ProjectWindow: View {
         #if DEBUG
         .onAppear {
             if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_HIDE_LOG"] != nil { showsCommandLog = false }
+            // GITFUSE_DEBUG_MODE=changes|history|branches picks the main view.
+            if let mode = ProcessInfo.processInfo.environment["GITFUSE_DEBUG_MODE"].flatMap(MainMode.init(rawValue:)) { mainMode = mode }
         }
         #endif
+        .sheet(item: $session.discardRequest) { request in
+            DiscardSheet(session: session, request: request) { session.discardRequest = nil }
+        }
+        .sheet(item: $session.commitFlow) { flow in
+            CommitPlanSheet(flow: flow, session: session) { session.commitFlow = nil }
+                .interactiveDismissDisabled(flow.phase == .running)
+        }
+        .sheet(item: $session.syncFlow) { flow in
+            SyncSheet(flow: flow, session: session) { session.syncFlow = nil }
+                .interactiveDismissDisabled(flow.phase == .running)
+        }
+        .focusedSceneValue(\.mainMode, $mainMode)
         .focusedSceneValue(\.projectSession, session)
         .focusedSceneValue(\.commandLogVisible, $showsCommandLog)
         .dropDestination(for: URL.self) { urls, _ in
@@ -181,6 +222,10 @@ struct CommandLogVisibleKey: FocusedValueKey {
     typealias Value = Binding<Bool>
 }
 
+struct MainModeKey: FocusedValueKey {
+    typealias Value = Binding<MainMode>
+}
+
 extension FocusedValues {
     var projectSession: ProjectSession? {
         get { self[ProjectSessionKey.self] }
@@ -190,6 +235,11 @@ extension FocusedValues {
     var commandLogVisible: Binding<Bool>? {
         get { self[CommandLogVisibleKey.self] }
         set { self[CommandLogVisibleKey.self] = newValue }
+    }
+
+    var mainMode: Binding<MainMode>? {
+        get { self[MainModeKey.self] }
+        set { self[MainModeKey.self] = newValue }
     }
 }
 

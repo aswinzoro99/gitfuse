@@ -569,3 +569,32 @@ sheet with a planted Google key, a full push (5 remotes match), and the rejected
 - "Not a secret" isn't remembered between pushes. No "move secret to local.properties & amend" fix (board 3) yet.
 - No "Add to .gitignore" fix for leftovers. Incoming-commit file counts (board 7c) aren't shown.
 - Fetch progress is per action, not per repository (it's fast; the log shows each fetch).
+
+## Phase 5b — History ✅ (2026-11-05)
+
+### Built
+- **Core** (`History/History.swift`): `HistoryLoader.load` (`log -z --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s`,
+  paged 200 at a time; current branch, or `--branches --remotes --tags HEAD`), refs from `for-each-ref` (annotated tags
+  peeled; GitFuse's own refs excluded), `details` (`show -s --format=%B` + the patch against the first parent with the
+  standard diff options); submodule pointer moves become `PointerBump`s with the commits added/removed (read in the
+  submodule); `HistoryGraph.layout` assigns lanes (through / into / out per row). `DiffParser` reads the `index` line's
+  mode (gitlinks).
+- **App**: toolbar **Changes | History | Branches** (⌃⌘1/2/3, also in the Project menu with Fetch ⇧⌘F, Pull ⇧⌘P,
+  Push ⇧⌘U). History: commit list with the drawn graph, ref chips (current branch, local, remote, tag), author, relative
+  date, hash, filter (message/author/hash), All branches, "Load 200 more"; commit detail: subject, author, date, body,
+  pointer moves as commit lists, changed files with +/−, read-only diff. Sheets now live on the window, so commit/pull/push
+  work from any view.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Scope | Current branch by default; "All branches" adds local, remote branches and tags |
+| Paging | 200 commits per page, loaded as you scroll |
+| Search | Filters the loaded commits (message, author, hash prefix) |
+| Repo | Follows the sidebar (All repos → the root) |
+| Actions | Read-only (copy hash/subject); checkout/cherry-pick from history come with Branches |
+| Merges | Diff against the first parent |
+
+### Known issues
+- Search doesn't query git for commits not yet loaded. No path filter ("history of this file").
+- Graph lines are drawn per row; very wide graphs (many parallel branches) get wide.

@@ -81,17 +81,6 @@ struct ChangesWorkspace: View {
             await flow.run()
         }
         #endif
-        .sheet(item: $session.discardRequest) { request in
-            DiscardSheet(session: session, request: request) { session.discardRequest = nil }
-        }
-        .sheet(item: $session.commitFlow) { flow in
-            CommitPlanSheet(flow: flow, session: session) { session.commitFlow = nil }
-                .interactiveDismissDisabled(flow.phase == .running)
-        }
-        .sheet(item: $session.syncFlow) { flow in
-            SyncSheet(flow: flow, session: session) { session.syncFlow = nil }
-                .interactiveDismissDisabled(flow.phase == .running)
-        }
         .onChange(of: session.status?.refreshedAt) {
             // Drop selected rows that disappeared (committed, discarded, or changed back).
             guard let snapshot = session.status, !selection.isEmpty else { return }
