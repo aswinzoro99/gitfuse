@@ -6,6 +6,7 @@ import SwiftUI
 struct GitFuseApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let model = AppModel.shared
+    @AppStorage(PreferenceKey.showInMenuBar) private var showsMenuBarExtra = true
 
     var body: some Scene {
         Window("Welcome to GitFuse", id: WindowID.welcome) {
@@ -25,6 +26,14 @@ struct GitFuseApp: App {
         }
         .defaultSize(width: 1320, height: 820)
         .commands { AppCommands(model: model) }
+
+        MenuBarExtra(isInserted: $showsMenuBarExtra) {
+            MenuBarPopover()
+                .environment(model)
+        } label: {
+            MenuBarLabel(model: model)
+        }
+        .menuBarExtraStyle(.window)
 
         Window("App Command Log", id: WindowID.appLog) {
             AppLogWindow()
@@ -46,6 +55,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
         DebugHarness.startIfRequested()
+        if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_MENU_BAR"] != nil {
+            // The menu bar popover can't be clicked open in a test copy: host it in a plain window for snapshots.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4))
+                let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 384, height: 520), styleMask: [.titled],
+                                      backing: .buffered, defer: false)
+                window.title = "Menu bar popover"
+                window.contentView = NSHostingView(rootView: VStack(spacing: 8) {
+                    HStack(spacing: 16) {
+                        ForEach([MenuBarState.synced, .pending, .attention], id: \.self) { state in Image(nsImage: state.image) }
+                    }
+                    MenuBarPopover().environment(AppModel.shared)
+                })
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
         #endif
     }
 

@@ -160,7 +160,8 @@ private struct SequenceEditor: View {
             }
             Divider()
             HStack(spacing: 12) {
-                Toggle("Toolbar menu", isOn: $sequence.showInToolbar).toggleStyle(.checkbox).fixedSize()
+                Toggle("Show in menus", isOn: $sequence.showInToolbar).toggleStyle(.checkbox).fixedSize()
+                    .help("In the toolbar's Sequences menu and the menu bar popover")
                 Picker("Shortcut", selection: $sequence.shortcut) {
                     Text("None").tag(Int?.none)
                     ForEach(1..<10) { number in Text("⌃⌥\(number)").tag(Int?.some(number)) }

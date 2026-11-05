@@ -200,7 +200,8 @@ final class ProjectSession: Identifiable {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(15 * 60))
                 guard !Task.isCancelled, let self else { return }
-                if UserDefaults.standard.bool(forKey: PreferenceKey.autoFetchEnabled), self.syncFlow == nil, self.commitFlow == nil {
+                if UserDefaults.standard.bool(forKey: PreferenceKey.autoFetchEnabled), !ProcessInfo.processInfo.isLowPowerModeEnabled,
+                   self.syncFlow == nil, self.commitFlow == nil, self.sequenceRun == nil {
                     await self.fetchAll(title: "Auto-fetch")
                 }
             }

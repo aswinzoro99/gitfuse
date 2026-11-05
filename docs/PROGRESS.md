@@ -717,3 +717,34 @@ sheet with a planted Google key, a full push (5 remotes match), and the rejected
 ### Known issues
 - No per-repo streaming output while a long command runs (output appears when it finishes, as in the other plans).
 - An all-projects sequence that names specific repos skips the ones a project doesn't have (shown as "Skipped").
+
+## Phase 8 — Menu bar popover ✅ (2026-11-05)
+
+### Built
+- `MenuBar/MenuBarPopover.swift`: a `MenuBarExtra` (window style, 360 pt) per board 6. Header with the project, branch,
+  submodule count and headline badge (a project menu when several are open); the repo tree with health icon, branch
+  (red "detached"), changed-file count and ↑↓ (or "new" without an upstream); Fetch all, Pull all…, Commit & push…
+  (commit flow when there are changes, otherwise Push), Open GitFuse; the project's sequences marked "Show in menus";
+  "Fetched 10:31 · auto-fetch every 15 min" (or paused / off).
+- The icon is a template glyph drawn in code: three staggered bars (synced), + a dot (changes pending), + a triangle
+  (attention: detached, conflict, pointer problem, unreadable). Shape only, no color.
+- Reads the same `ProjectSession` status the windows use, so it follows FSEvents within the debounce window and adds no
+  refresh loop of its own. Actions that need a plan bring the project's window forward and open the plan card there.
+- With no project open it lists recent projects with their last-known headline.
+- Auto-fetch now skips while Low Power Mode is on, and while a sequence runs.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| When the icon shows | While GitFuse runs, on by default; switch in Settings (pref `showInMenuBar`) |
+| Launch at login | Off; a Settings toggle comes with Phase 9 |
+| Which projects | All open projects (front-most first, menu to switch); recents when none is open |
+| Background fetch | The existing 15-minute auto-fetch; skipped in Low Power Mode (not on battery in general) |
+| Notifications | None for now |
+| Sequences | Sequences marked "Show in menus" (one flag for the toolbar menu and the popover) |
+| Global shortcut (design's ⌥⌘C) | Not added: it would need a system-wide hotkey; the app's menus have the shortcuts |
+| Actions from the popover | Fetch runs in place; Pull / Commit & push / sequences open the window and its plan card (never run unseen) |
+
+### Known issues
+- Liquid Glass and the real popover chrome aren't visible in DebugHarness snapshots (`GITFUSE_DEBUG_MENU_BAR=1` hosts the
+  popover's content in a plain window).

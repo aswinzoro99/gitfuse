@@ -6,9 +6,9 @@ enum PreferenceKey {
     static let didCompleteFirstLaunch = "didCompleteFirstLaunch"
     static let showWelcomeOnLaunch = "showWelcomeOnLaunch"
     static let appearance = "appearance"
-    /// Stored only in Phase 1; the menu bar popover arrives later.
+    /// The menu bar icon and popover (Phase 8).
     static let showInMenuBar = "showInMenuBar"
-    /// Stored only in Phase 1; auto-fetch arrives with fetch/pull.
+    /// Fetch open projects every 15 minutes (skipped in Low Power Mode).
     static let autoFetchEnabled = "autoFetchEnabled"
     /// Absolute path of a git binary chosen instead of the login shell's.
     static let gitPathOverride = "gitPathOverride"
