@@ -749,35 +749,59 @@ sheet with a planted Google key, a full push (5 remotes match), and the rejected
 - Liquid Glass and the real popover chrome aren't visible in DebugHarness snapshots (`GITFUSE_DEBUG_MENU_BAR=1` hosts the
   popover's content in a plain window).
 
-## Phase 9 — Safety, undo, settings (partial) (2026-11-05)
+## Phase 9 — Safety, undo, settings ✅ except the real-repo performance pass (2026-11-05)
 
 ### Built
 - **Undo points** (`Undo/Undo.swift`, `GitFuse/Undo/UndoSupport.swift`): before commit, pull, merge, rebase,
-  cherry-pick, fast-forward and pointer-bump plans, GitFuse records each repo's HEAD/branch and saves
+  cherry-pick, fast-forward, pointer-bump plans and sequence runs, GitFuse records each repo's HEAD/branch and saves
   `refs/gitfuse/snapshots/<time>` (logged under the same action; plan cards say "Undo point first"). Afterwards an
-  **Undo toast** (board 7a) offers Undo, with the exact commands under Details. Undo re-checks that nothing moved and
-  nothing was pushed, then runs as a plan card: `reset --soft` for commits (changes come back staged; the parent's
-  recorded pointers are unstaged), `reset --keep` for merges/pulls (never overwrites local edits), back to the old
-  branch or detached HEAD, and `branch -D` (confirmed) for branches the action created. Pushing clears the offer.
+  **Undo toast** (board 7a) offers Undo, with the exact commands under Details; also Project ▸ Undo … (⌥⌘Z). Undo
+  re-checks that nothing moved and nothing was pushed, then runs as a plan card: `reset --soft` for commits (changes
+  come back staged; the parent's recorded pointers are unstaged), `reset --keep` for merges/pulls (never overwrites
+  local edits), back to the old branch or detached HEAD, and `branch -D` (confirmed) for branches the action created.
+  Pushing clears the offer; a sequence run that pushed doesn't offer it.
+- **Old undo points**: Project Settings shows how many are older than the newest 20 per repo and removes them through a
+  plan card (`update-ref -d`, destructive, so confirmed). Never automatic.
 - **Settings window** (⌘,): General (appearance, welcome window, menu bar icon, open at login via SMAppService), Git
   (binary, version, choose/default), Sync (auto-fetch on/off, every 5/15/30/60 min), Safety (what's checked).
+- **Project Settings** (board 9b; Project ▸ Project Settings… ⌘; or the overview link), stored in
+  `~/Library/Application Support/GitFuse/projects/<id>.json`: submodules to **leave alone** (shown with a pause mark;
+  skipped by Fetch all, Pull, Push and "all repos" sequence steps, left out of commits by default; nested submodules
+  follow their parent), the auto-fetch interval for this project (like the app / off / 5–60 min), and the large-file
+  warning limit (1–50 MB; over 100 MB always blocks).
+- **Accessibility**: icon-only controls have labels, progress bars speak "N of M done", status is never color-only.
+  Keyboard: Space stage, ⌫ discard, ⌘↩ commit/run, ⌘K, ⌃⌘1–4, ⇧⌘F/P/U, ⌥⌘S, ⌥⌘Z, ⌘;.
+- The "Everything's in sync" state (board 7b) is the overview when nothing needs attention.
+- Test fix: the GitRunner timing tests allow 20 s (their fake commands sleep 30 s), so a loaded full xcodebuild run
+  no longer fails them.
 
 ### Decisions
 | Topic | Decision |
 |---|---|
-| What gets undo | Commits (incl. cascade), pull, merge, rebase, cherry-pick, ff update, pointer bump; not push, stash, continue/abort, sequences (yet) |
+| What gets undo | Commits (incl. cascade), pull, merge, rebase, cherry-pick, ff update, pointer bump, sequence runs' git steps; not push, stash, continue/abort |
 | How long | Until you push (or something moves in that repo); the latest action only |
-| Snapshot | One ref per repo per action; refs aren't pruned yet |
+| Snapshot | One ref per repo per action; clean-up is a confirmed plan in Project Settings, keeping the newest 20 |
 | Destructive undo steps | `branch -D` of a branch the action created needs the "can't be undone" confirmation |
-| Settings storage | UserDefaults on this Mac; nothing in repos |
+| Per-project settings | Leave-alone submodules, auto-fetch, large-file limit. Not built: branch policy per submodule and "follow the parent's branch" (the owner's submodules keep independent branches), ignored paths |
+| Settings storage | UserDefaults (app) and Application Support JSON (projects); nothing in repos |
+| fsmonitor / untrackedCache | Not offered yet: background status runs with `GIT_OPTIONAL_LOCKS=0`, so whether they help must be measured on the real repo first |
 
 ### Verified
-- 4 undo tests on fresh fixtures (cascade commit restored exactly, detached fix, pull with a local edit kept, refusal
-  after push / later commit); full core suite passes.
-- In the app on fixtures: cascade commit → toast → Undo → both repos back at their old commits, change staged again.
+- Undo tests on fresh fixtures (cascade commit restored exactly, detached fix, pull with a local edit kept, refusal
+  after push / later commit, confirmed clean-up of old undo points); project settings tests (nested leave-alone,
+  storage, push/pull/sequence skipping). Full suite: 166 tests via `swift test` and the Xcode scheme.
+- In the app on fixtures: cascade commit → toast → Undo → both repos back at their old commits, change staged again;
+  Settings and Project Settings render; the sample sequence still runs and publishes its branch.
 
-### Not done (left for the next session)
-- Per-project settings (board 9b), secret/large-file thresholds as settings, snapshot pruning, undo for sequence runs.
-- Performance pass on the real monorepo (needs the owner's path and permission), fsmonitor/untrackedCache offer.
-- Full VoiceOver / keyboard audit.
+### Manual checklist
+1. Commit across repos → the toast appears → Details shows the undo commands → Undo → the commits are gone and the
+   changes are staged again.
+2. Push → the toast disappears; ⌥⌘Z is disabled.
+3. ⌘; → uncheck a submodule → it gets a pause mark; Fetch all / Push skip it.
+4. Set this project's auto-fetch to Off; the menu bar popover says "auto-fetch off".
+5. ⌘, → Sync → change the interval; Git → shows the git in use.
+
+### Still open
+- Performance pass on the real monorepo (needs the owner's path and permission), then decide on fsmonitor/untrackedCache.
+- Branch policy per submodule / follow-the-parent switching, ignored paths (only if the owner wants them).
 - Phase 10 (Developer ID signing, notarization) needs a paid Developer account.
