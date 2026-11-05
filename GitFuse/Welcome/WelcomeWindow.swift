@@ -490,11 +490,11 @@ private struct FirstLaunchView: View {
             Toggle("Show GitFuse in the menu bar", isOn: $showInMenuBar)
                 .toggleStyle(.checkbox)
                 .padding(.top, 8)
-                .help("Saved now. The menu bar popover arrives in a later version.")
+                .help("A glyph in the menu bar with every open project's health and quick actions")
             Toggle("Fetch open projects every 15 minutes", isOn: $autoFetchEnabled)
                 .toggleStyle(.checkbox)
                 .padding(.top, 6)
-                .help("Saved now. Auto-fetch arrives in a later version.")
+                .help("Fetch only downloads; change the interval in Settings")
             Spacer()
             HStack {
                 Text("Settings live on this Mac only.")

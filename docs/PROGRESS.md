@@ -748,3 +748,36 @@ sheet with a planted Google key, a full push (5 remotes match), and the rejected
 ### Known issues
 - Liquid Glass and the real popover chrome aren't visible in DebugHarness snapshots (`GITFUSE_DEBUG_MENU_BAR=1` hosts the
   popover's content in a plain window).
+
+## Phase 9 — Safety, undo, settings (partial) (2026-11-05)
+
+### Built
+- **Undo points** (`Undo/Undo.swift`, `GitFuse/Undo/UndoSupport.swift`): before commit, pull, merge, rebase,
+  cherry-pick, fast-forward and pointer-bump plans, GitFuse records each repo's HEAD/branch and saves
+  `refs/gitfuse/snapshots/<time>` (logged under the same action; plan cards say "Undo point first"). Afterwards an
+  **Undo toast** (board 7a) offers Undo, with the exact commands under Details. Undo re-checks that nothing moved and
+  nothing was pushed, then runs as a plan card: `reset --soft` for commits (changes come back staged; the parent's
+  recorded pointers are unstaged), `reset --keep` for merges/pulls (never overwrites local edits), back to the old
+  branch or detached HEAD, and `branch -D` (confirmed) for branches the action created. Pushing clears the offer.
+- **Settings window** (⌘,): General (appearance, welcome window, menu bar icon, open at login via SMAppService), Git
+  (binary, version, choose/default), Sync (auto-fetch on/off, every 5/15/30/60 min), Safety (what's checked).
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| What gets undo | Commits (incl. cascade), pull, merge, rebase, cherry-pick, ff update, pointer bump; not push, stash, continue/abort, sequences (yet) |
+| How long | Until you push (or something moves in that repo); the latest action only |
+| Snapshot | One ref per repo per action; refs aren't pruned yet |
+| Destructive undo steps | `branch -D` of a branch the action created needs the "can't be undone" confirmation |
+| Settings storage | UserDefaults on this Mac; nothing in repos |
+
+### Verified
+- 4 undo tests on fresh fixtures (cascade commit restored exactly, detached fix, pull with a local edit kept, refusal
+  after push / later commit); full core suite passes.
+- In the app on fixtures: cascade commit → toast → Undo → both repos back at their old commits, change staged again.
+
+### Not done (left for the next session)
+- Per-project settings (board 9b), secret/large-file thresholds as settings, snapshot pruning, undo for sequence runs.
+- Performance pass on the real monorepo (needs the owner's path and permission), fsmonitor/untrackedCache offer.
+- Full VoiceOver / keyboard audit.
+- Phase 10 (Developer ID signing, notarization) needs a paid Developer account.

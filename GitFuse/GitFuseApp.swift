@@ -27,6 +27,11 @@ struct GitFuseApp: App {
         .defaultSize(width: 1320, height: 820)
         .commands { AppCommands(model: model) }
 
+        Settings {
+            SettingsView()
+                .environment(model)
+        }
+
         MenuBarExtra(isInserted: $showsMenuBarExtra) {
             MenuBarPopover()
                 .environment(model)
@@ -55,6 +60,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
         DebugHarness.startIfRequested()
+        if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SETTINGS"] != nil {
+            // Opens Settings (view only; nothing is changed).
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                // The App menu's "Settings…" item, as the owner would choose it.
+                if let menu = NSApp.mainMenu?.items.first?.submenu,
+                   let index = menu.items.firstIndex(where: { $0.title.hasPrefix("Settings") }) {
+                    menu.performActionForItem(at: index)
+                }
+            }
+        }
         if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_MENU_BAR"] != nil {
             // The menu bar popover can't be clicked open in a test copy: host it in a plain window for snapshots.
             Task { @MainActor in

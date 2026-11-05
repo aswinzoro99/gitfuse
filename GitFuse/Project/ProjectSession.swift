@@ -197,10 +197,12 @@ final class ProjectSession: Identifiable {
         }
         // The graph was just built (open or restore), so only status is needed.
         await engine.refresh(.everything)
-        // Auto-fetch every 15 minutes while the project is open, when the owner has it on (Settings / first launch).
+        // Auto-fetch while the project is open, when the owner has it on (Settings / first launch), every
+        // `autoFetchMinutes` (15 by default).
         tasks.append(Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(15 * 60))
+                let minutes = max(UserDefaults.standard.integer(forKey: PreferenceKey.autoFetchMinutes), 5)
+                try? await Task.sleep(for: .seconds(minutes * 60))
                 guard !Task.isCancelled, let self else { return }
                 if UserDefaults.standard.bool(forKey: PreferenceKey.autoFetchEnabled), !ProcessInfo.processInfo.isLowPowerModeEnabled,
                    self.syncFlow == nil, self.commitFlow == nil, self.sequenceRun == nil {

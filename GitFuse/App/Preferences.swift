@@ -10,6 +10,8 @@ enum PreferenceKey {
     static let showInMenuBar = "showInMenuBar"
     /// Fetch open projects every 15 minutes (skipped in Low Power Mode).
     static let autoFetchEnabled = "autoFetchEnabled"
+    /// Minutes between auto-fetches (5, 15, 30 or 60).
+    static let autoFetchMinutes = "autoFetchMinutes"
     /// Absolute path of a git binary chosen instead of the login shell's.
     static let gitPathOverride = "gitPathOverride"
 
@@ -18,6 +20,7 @@ enum PreferenceKey {
             showWelcomeOnLaunch: true,
             showInMenuBar: true,
             autoFetchEnabled: true,
+            autoFetchMinutes: 15,
             appearance: AppearancePreference.auto.rawValue,
         ])
     }
