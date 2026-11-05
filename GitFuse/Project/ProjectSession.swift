@@ -35,6 +35,13 @@ final class ProjectSession: Identifiable {
     var commitMessage = ""
     /// The commit plan sheet, while it's open.
     var commitFlow: CommitFlow?
+    /// The pull or push sheet, while it's open.
+    var syncFlow: SyncFlow?
+    /// A fetch (manual or scheduled) is running.
+    var isFetching = false
+    /// Repositories whose last fetch failed, with git's message.
+    var fetchFailures: [String: GitCommandError] = [:]
+    var lastFetchAttempt: Date?
 
     @ObservationIgnored private var pending: AppModel.PendingOpen?
     @ObservationIgnored private var engine: ProjectStatusEngine?
@@ -114,6 +121,14 @@ final class ProjectSession: Identifiable {
         await engine?.refresh(RefreshRequest(repositories: repositories))
     }
 
+    /// After a fetch: everything's status, with remote facts re-checked.
+    func refreshAfterFetch() async {
+        guard let engine else { return }
+        await engine.refresh(.everything)
+        await engine.waitUntilIdle()
+        apply(await engine.current)
+    }
+
     /// Re-reads these repositories' status and waits for the result.
     func refreshAndWait(repositories: Set<String>) async {
         guard let engine else { return }
@@ -169,6 +184,16 @@ final class ProjectSession: Identifiable {
         }
         // The graph was just built (open or restore), so only status is needed.
         await engine.refresh(.everything)
+        // Auto-fetch every 15 minutes while the project is open, when the owner has it on (Settings / first launch).
+        tasks.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15 * 60))
+                guard !Task.isCancelled, let self else { return }
+                if UserDefaults.standard.bool(forKey: PreferenceKey.autoFetchEnabled), self.syncFlow == nil, self.commitFlow == nil {
+                    await self.fetchAll(title: "Auto-fetch")
+                }
+            }
+        })
     }
 
     private func stopStatus() {

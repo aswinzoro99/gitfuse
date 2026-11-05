@@ -202,8 +202,17 @@ struct CommitPlanSheet: View {
                     .help("Stop the running command; nothing after it runs")
             case .finished:
                 Button("Done", action: close)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.return, modifiers: .command)
+                    .keyboardShortcut(.cancelAction)
+                Button("Push…") {
+                    close()
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(300))  // let the commit sheet close first
+                        session.beginSync(.push)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.return, modifiers: .command)
+                .help("Check readiness and push, submodules first")
             case .stopped:
                 Button("Close", action: close).keyboardShortcut(.cancelAction)
                 if let failed = flow.failedStep {
@@ -245,8 +254,8 @@ struct CommitPlanSheet: View {
 
 // MARK: - Progress
 
-private struct ProgressSegments: View {
-    let flow: CommitFlow
+struct ProgressSegments: View {
+    let flow: any PlanProgressSource
     let plan: Plan
 
     var body: some View {
@@ -601,8 +610,8 @@ private struct StageCard: View {
 
 /// "$ git -C libs/core commit -m …" with dotted-underlined parts that explain themselves on hover, and the step's
 /// status while running.
-private struct PlanCommandLine: View {
-    let flow: CommitFlow
+struct PlanCommandLine: View {
+    let flow: any PlanProgressSource
     let step: PlanStep
 
     var body: some View {
@@ -625,7 +634,7 @@ private struct PlanCommandLine: View {
             .textSelection(.enabled)
             .help(step.explanation)
             Spacer(minLength: 0)
-            if case .succeeded(let duration)? = flow.states[step.id], flow.phase != .review {
+            if case .succeeded(let duration)? = flow.states[step.id], !flow.isReviewing {
                 Text(Format.duration(duration)).font(.caption.monospaced()).foregroundStyle(.secondary)
             }
         }
@@ -633,7 +642,7 @@ private struct PlanCommandLine: View {
 
     @ViewBuilder
     private var statusIcon: some View {
-        if flow.phase == .review {
+        if flow.isReviewing {
             EmptyView()
         } else {
             switch flow.states[step.id] ?? .pending {
@@ -648,8 +657,8 @@ private struct PlanCommandLine: View {
 }
 
 /// git's output for the failed step (hook messages included), with Copy.
-private struct FailureOutput: View {
-    let flow: CommitFlow
+struct FailureOutput: View {
+    let flow: any PlanProgressSource
     let step: PlanStep
 
     var body: some View {
@@ -677,7 +686,7 @@ private struct FailureOutput: View {
 }
 
 /// The numbered circle on the left of a stage; shows the stage's state once the plan runs.
-private struct StepMarker: View {
+struct StepMarker: View {
     let number: Int
     let state: PlanStepState?
 

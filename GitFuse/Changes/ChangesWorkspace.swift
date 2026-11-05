@@ -69,12 +69,27 @@ struct ChangesWorkspace: View {
             }
             await flow.run()
         }
+        .task {
+            // GITFUSE_DEBUG_SYNC=<project>:pull|push[:run] opens Pull all / Push (and presses Pull / Push / Push anyway).
+            let parts = (ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SYNC"] ?? "").split(separator: ":").map(String.init)
+            guard parts.count >= 2, parts[0] == session.name else { return }
+            for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            session.beginSync(parts[1] == "pull" ? .pull : .push)
+            guard parts.count == 3, parts[2] == "run", let flow = session.syncFlow else { return }
+            for _ in 0..<100 where flow.phase != .review { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(2))
+            await flow.run()
+        }
         #endif
         .sheet(item: $session.discardRequest) { request in
             DiscardSheet(session: session, request: request) { session.discardRequest = nil }
         }
         .sheet(item: $session.commitFlow) { flow in
             CommitPlanSheet(flow: flow, session: session) { session.commitFlow = nil }
+                .interactiveDismissDisabled(flow.phase == .running)
+        }
+        .sheet(item: $session.syncFlow) { flow in
+            SyncSheet(flow: flow, session: session) { session.syncFlow = nil }
                 .interactiveDismissDisabled(flow.phase == .running)
         }
         .onChange(of: session.status?.refreshedAt) {

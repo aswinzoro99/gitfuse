@@ -12,6 +12,7 @@ import SwiftUI
 /// - `GITFUSE_DEBUG_HIDE_LOG=1`: project windows start with the Command log collapsed.
 /// - `GITFUSE_DEBUG_COMMIT=<project>:<message>`: types the message and opens the commit plan; with
 ///   `GITFUSE_DEBUG_COMMIT_RUN=<branch>` it also fixes detached HEADs with that branch name and runs the plan.
+/// - `GITFUSE_DEBUG_SYNC=<project>:pull|push[:run]`: opens Pull all / Push…, and with `:run` runs it.
 /// - `GITFUSE_DEBUG_SELECT_CHANGE=<project>:<repo path>:<file path>` (or `pointer/<path in parent>`): selects that row
 ///   in the changes list. With `GITFUSE_DEBUG_STAGE_SELECTED=1` it is then staged through the same code as its checkbox.
 /// - `GITFUSE_DEBUG_DUMP_VIEWS=1`: logs each window's view hierarchy once.

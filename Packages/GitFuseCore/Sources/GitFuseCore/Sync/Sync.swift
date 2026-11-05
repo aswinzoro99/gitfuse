@@ -404,12 +404,13 @@ public enum PushPlanner {
                 let count = snapshot.statuses[path]?.changedPaths ?? 0
                 checks.append(SyncCheck(kind: .leftBehind(repository: path), level: .warning,
                                         title: "Uncommitted changes stay behind in \(name(path))",
-                                        detail: "\(count) changed file\(count == 1 ? "" : "s") aren't committed, so they stay on this Mac."))
+                                        detail: count == 1 ? "1 changed file isn't committed, so it stays on this Mac."
+                                            : "\(count) changed files aren't committed, so they stay on this Mac."))
             }
             let commits = push.target.isNew
                 ? Int((await reader.text(path, ["rev-list", "--count", "HEAD", "--not", "--remotes=\(push.target.remote)"])) ?? "0") ?? 0
                 : snapshot.statuses[path]?.ahead ?? 0
-            let pointers = diffs.isEmpty ? 0 : push.node.children.filter { child in
+            let pointers = push.node.children.filter { child in
                 snapshot.pointers[child]?.recordedOnRemote == false || pushed.contains(child)
             }.count
             outgoing.append(SyncDraft.Outgoing(repository: path, destination: "\(push.target.remote)/\(push.target.remoteBranch)",

@@ -23,9 +23,8 @@ final class CommitFlow: Identifiable {
     private(set) var draft: CommitDraft?
     /// The plan that ran (frozen when Run was pressed).
     private(set) var runningPlan: Plan?
-    private(set) var states: [PlanStep.ID: PlanStepState] = [:]
-    private(set) var output: [PlanStep.ID: String] = [:]
-    private(set) var summary: PlanRunSummary?
+    /// Runs the approved plan once Run is pressed.
+    private(set) var execution: PlanRunController?
     /// The plan changed between opening the sheet and pressing Run (someone staged or committed meanwhile).
     private(set) var isOutOfDate = false
     /// New HEAD per repository after the run (short hash), for the "done" view.
@@ -36,8 +35,6 @@ final class CommitFlow: Identifiable {
 
     @ObservationIgnored private weak var session: ProjectSession?
     @ObservationIgnored private var facts: [String: RepoCommitFacts] = [:]
-    @ObservationIgnored private var planRunner: PlanRunner?
-    @ObservationIgnored private var listener: Task<Void, Never>?
 
     init(session: ProjectSession, message: String) {
         self.session = session
@@ -94,46 +91,30 @@ final class CommitFlow: Identifiable {
         draft = fresh
         runningPlan = fresh.plan
         reviewedPointers = snapshot.pointers
-        let planRunner = PlanRunner(plan: approved, runner: runner,
-                                    action: ActionContext(ActionInfo(title: fresh.plan.title), recorder: session.log))
-        self.planRunner = planRunner
-        await start(planRunner, from: 0)
+        let execution = PlanRunController(approved: approved, gitRunner: runner,
+                                          action: ActionContext(ActionInfo(title: fresh.plan.title), recorder: session.log))
+        self.execution = execution
+        await finish(execution, await runWithPhase { await execution.run() })
     }
 
     func retry() async {
-        guard let planRunner, let index = await planRunner.retryIndex else { return }
-        await start(planRunner, from: index)
+        guard let execution else { return }
+        guard let result = await runWithPhase({ await execution.retry() }) else { return }
+        await finish(execution, result)
     }
 
     func stop() {
-        guard let planRunner else { return }
-        Task { await planRunner.stop() }
+        execution?.stop()
     }
 
-    private func start(_ planRunner: PlanRunner, from index: Int) async {
+    private func runWithPhase<Result>(_ work: () async -> Result) async -> Result {
         phase = .running
-        summary = nil
-        let steps = planRunner.plan.plan.steps
-        for step in steps[index...] {
-            states[step.id] = .pending
-            output[step.id] = nil
-        }
-        listener?.cancel()
-        let events = await planRunner.events()
-        listener = Task { [weak self] in
-            for await event in events {
-                guard let self else { return }
-                self.apply(event)
-            }
-        }
-        let result = await planRunner.run(from: index)
-        // Pick up anything the event stream hasn't delivered yet.
-        states = await planRunner.stepStates
-        output = await planRunner.stepOutput
-        summary = result
-        listener?.cancel()
+        return await work()
+    }
+
+    private func finish(_ execution: PlanRunController, _ result: PlanRunSummary) async {
         if let session {
-            let touched = Set(planRunner.plan.plan.stages.map(\.repository))
+            let touched = Set(execution.plan.stages.map(\.repository))
             await session.refreshAndWait(repositories: touched)
             newHeads = Dictionary(uniqueKeysWithValues: touched.compactMap { path in
                 session.status?.statuses[path]?.headCommit.map { (path, String($0.prefix(7))) }
@@ -143,48 +124,23 @@ final class CommitFlow: Identifiable {
         phase = result.succeeded ? .finished : .stopped
     }
 
-    private func apply(_ event: PlanRunEvent) {
-        switch event {
-        case .stepStarted(let id):
-            states[id] = .running
-        case .output(let id, let text):
-            output[id, default: ""] += text
-        case .stepFinished(let id, let state):
-            states[id] = state
-        case .finished:
-            break
-        }
-    }
-
     // MARK: Derived
+
+    var states: [PlanStep.ID: PlanStepState] { execution?.states ?? [:] }
+    var output: [PlanStep.ID: String] { execution?.output ?? [:] }
+    var summary: PlanRunSummary? { execution?.summary }
 
     /// 1-based position of a step in the plan.
     func number(of step: PlanStep) -> Int {
         (displayPlan?.steps.firstIndex { $0.id == step.id } ?? 0) + 1
     }
 
-    var failedStep: PlanStep? {
-        guard let id = summary?.failedStep else { return nil }
-        return displayPlan?.steps.first { $0.id == id }
-    }
+    var failedStep: PlanStep? { execution?.failedStep }
+    var completedSteps: Int { execution?.completedSteps ?? 0 }
+}
 
-    var completedSteps: Int {
-        states.values.filter { if case .succeeded = $0 { true } else { false } }.count
-    }
-
-    func state(of stage: PlanStage) -> PlanStepState {
-        let stepStates = stage.steps.map { states[$0.id] ?? .pending }
-        if let failed = stepStates.first(where: { if case .failed = $0 { true } else { false } }) { return failed }
-        if stepStates.contains(.running) { return .running }
-        if stepStates.allSatisfy({ if case .succeeded = $0 { true } else { false } }) {
-            let total = stepStates.reduce(0.0) { sum, state in
-                if case .succeeded(let duration) = state { sum + duration } else { sum }
-            }
-            return .succeeded(duration: total)
-        }
-        if stepStates.contains(.notRun) { return .notRun }
-        return .pending
-    }
+extension CommitFlow: PlanProgressSource {
+    var isReviewing: Bool { phase == .review || phase == .preparing }
 }
 
 extension ProjectSession {

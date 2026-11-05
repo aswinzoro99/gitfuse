@@ -525,3 +525,47 @@ Setup: `Scripts/make-fixtures.sh`, run the GitFuse scheme, open `$TMPDIR/gitfuse
 
 ### Next
 Phase 5: fetch / pull / push readiness / ordered push. Start a fresh session with the Phase 5 prompt from `docs/PHASES.md`.
+
+## Phase 5 — Fetch, pull, push readiness, ordered push ✅ (2026-11-05)
+
+Built without a question round (owner: "build all phases, take decisions yourself").
+
+### Built
+- **Core** (`Sync/Sync.swift`, 147 tests): `Fetcher` (`fetch --prune --no-recurse-submodules` per repo with a remote,
+  parallel); `PullPlanner` (root: `merge --ff-only @{upstream}` after fetching; every submodule: forward-only to the
+  commit its updated parent records, `merge --ff-only <commit>` on a branch or `switch --detach <commit>` when detached;
+  repos with local commits are left alone and reported); `PushPlanner` (readiness checks + order); `SecretScanner`
+  (AWS, Google API, GitHub, Slack, Stripe live, OpenAI/Anthropic, Firebase server keys, private keys; masked);
+  `PushRejection` (fetch, incoming commits, `merge-tree --write-tree` prediction, rebase or merge fix plan).
+  `DiffParser` now takes paths from the `diff --git` header (binary/mode-only diffs).
+- **App**: toolbar **Fetch all** (spinner) / **Pull all** / **Push… ↑N**; one shared `PlanRunController` for commit,
+  pull, push and fix plans; **Pull** and **Push** sheets (board 3: checks with badges, masked secret excerpt +
+  "Not a secret", "What leaves this Mac" table, push order with commands, Cancel / Push N repos / Push anyway);
+  **rejected push** (board 7c: git's message, the remote's new commits, clean/conflict prediction, Rebase|Merge fix,
+  Run fix, then the rest of the push continues); **Push…** button on the finished commit sheet; **auto-fetch every 15
+  minutes** per open project when the Phase 1 preference is on (default on), logged as "Auto-fetch".
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Pull strategy | Fast-forward only; repos that diverged are reported (merge/rebase in Branches) |
+| Submodules after pull | Moved forward to exactly what the updated parent records; never backwards; local commits → left alone + warning; git refuses to overwrite local edits (plan stops, nothing lost) |
+| Submodule ahead of what's recorded | Left as is (pointer health shows it); Pull all follows the parent's pointers, not each submodule's upstream |
+| New branches | First push uses `-u` (sets upstream) |
+| Parents | Push with `--recurse-submodules=check` (git refuses if a recorded commit isn't on the remote) |
+| Secrets | Fixed list of well-known key formats in added lines; blocks; "Not a secret" for this push only (not remembered) |
+| Large files | Warn > 5 MB, block > 100 MB |
+| Amber warnings | "Push anyway" allowed; red blocks always |
+| Rejected push | Explain + fix plan; default Rebase (Merge selectable); never force-push |
+| Auto-fetch | Every 15 minutes while a project is open, if the preference is on; skipped while a sheet is open |
+
+### Verified
+Tests on private fixture remotes: fetch of 5 repos; commit + ordered push (remote branches equal local HEADs); secret
+blocking + "not a secret" + large-file warning; rejected push → analysis → rebase fix → pushed; pull moves libs/network
+to the parent's new pointer and keeps a local edit; pull stops instead of overwriting a local edit. In the app: readiness
+sheet with a planted Google key, a full push (5 remotes match), and the rejected-push sheet with a teammate's commits.
+
+### Known issues
+- "Not a secret" isn't remembered between pushes. No "move secret to local.properties & amend" fix (board 3) yet.
+- No "Add to .gitignore" fix for leftovers. Incoming-commit file counts (board 7c) aren't shown.
+- Fetch progress is per action, not per repository (it's fast; the log shows each fetch).

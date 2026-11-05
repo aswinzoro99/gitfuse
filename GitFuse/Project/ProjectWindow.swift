@@ -75,6 +75,9 @@ struct ProjectWindow: View {
                     }
                 }
             }
+            ToolbarItemGroup(placement: .automatic) {
+                SyncToolbarButtons(session: session)
+            }
             if #available(macOS 26.0, *) {
                 // macOS 26 packs items to the leading edge; this pushes the log toggle to the trailing edge.
                 ToolbarSpacer(.flexible)
@@ -187,5 +190,54 @@ extension FocusedValues {
     var commandLogVisible: Binding<Bool>? {
         get { self[CommandLogVisibleKey.self] }
         set { self[CommandLogVisibleKey.self] = newValue }
+    }
+}
+
+/// Fetch all / Pull all / Push… (board 1 toolbar).
+private struct SyncToolbarButtons: View {
+    let session: ProjectSession
+
+    var body: some View {
+        let ready = session.assessment != nil && session.syncFlow == nil && session.commitFlow == nil
+        Button {
+            Task { await session.fetchAll() }
+        } label: {
+            if session.isFetching {
+                Label { Text("Fetching…") } icon: { ProgressView().controlSize(.small) }
+            } else {
+                Label("Fetch all", systemImage: "arrow.clockwise")
+            }
+        }
+        .labelStyle(.titleAndIcon)
+        .disabled(!ready || session.isFetching)
+        .help(fetchHelp)
+        Button {
+            session.beginSync(.pull)
+        } label: {
+            Label("Pull all", systemImage: "arrow.down.to.line")
+        }
+        .labelStyle(.titleAndIcon)
+        .disabled(!ready)
+        .help("Fetch, then fast-forward every repository to what it should be. Shows the plan first.")
+        Button {
+            session.beginSync(.push)
+        } label: {
+            Label(pushTitle, systemImage: "arrow.up.to.line")
+        }
+        .labelStyle(.titleAndIcon)
+        .disabled(!ready)
+        .help("Check readiness, then push submodules first and the parent last. Shows the plan first.")
+    }
+
+    private var pushTitle: String {
+        let ahead = session.health?.commitsToPush ?? 0
+        return ahead > 0 ? "Push… ↑\(ahead)" : "Push…"
+    }
+
+    private var fetchHelp: String {
+        var text = "Fetch every repository from its remotes (never changes your branches or files)."
+        if let date = session.lastFetchAttempt { text += " Last: \(Format.clock(date))." }
+        if !session.fetchFailures.isEmpty { text += " Failed: \(session.fetchFailures.keys.sorted().joined(separator: ", "))." }
+        return text
     }
 }
