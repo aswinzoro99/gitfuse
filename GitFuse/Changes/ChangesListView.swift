@@ -299,7 +299,8 @@ private struct ChangeRowView: View {
                     Text(row.id.path).fontWeight(.semibold)
                     Text(movement(report))
                         .font(.callout)
-                        .foregroundStyle(report.commitsBehind > 0 ? .red : .green)
+                        .foregroundStyle(report.commitsBehind > 0 ? .red
+                            : report.commitsAhead > 0 || report.staged != nil ? .green : .secondary)
                 }
                 if let subject = (report.aheadCommits.first ?? report.behindCommits.first)?.subject {
                     Text(subject)
@@ -319,7 +320,10 @@ private struct ChangeRowView: View {
     private func movement(_ report: PointerReport) -> String {
         func commits(_ count: Int) -> String { count == 1 ? "1 commit" : "\(count) commits" }
         switch (report.commitsAhead, report.commitsBehind) {
-        case (0, 0): return "pointer staged"
+        case (0, 0):
+            if report.unknownReasons.contains(.recordedCommitMissing) { return "commit not fetched" }
+            if !report.unknownReasons.isEmpty { return "can't compare" }
+            return report.staged != nil ? "pointer staged" : "changed"
         case (let ahead, 0): return "+\(commits(ahead))"
         case (0, let behind): return "−\(commits(behind))"
         case (let ahead, let behind): return "+\(ahead) −\(behind)"
