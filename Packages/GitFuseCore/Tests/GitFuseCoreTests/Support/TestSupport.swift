@@ -63,6 +63,44 @@ private actor FixtureBuilder {
     }
 }
 
+/// A private set of fixtures (working clones and their bare remotes) for tests that push, pull or fetch.
+struct FreshFixtures {
+    let folder: TemporaryDirectory
+    var root: URL { folder.url.appending(path: "fixtures") }
+    var androidApp: URL { root.appending(path: "work/android-app") }
+    var pointerLab: URL { root.appending(path: "work/pointer-lab") }
+    var remotes: URL { root.appending(path: "remotes") }
+
+    init() throws {
+        folder = try TemporaryDirectory("gitfuse-fresh")
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/bash")
+        process.arguments = [Fixtures.repositoryRoot.appending(path: "Scripts/make-fixtures.sh").path,
+                             folder.url.appending(path: "fixtures").path]
+        process.standardOutput = FileHandle.nullDevice
+        let stderr = Pipe()
+        process.standardError = stderr
+        try process.run()
+        let message = stderr.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw FixtureError(message: String(decoding: message, as: UTF8.self)) }
+    }
+
+    /// A teammate's clone of android-app (submodules initialized), with an identity.
+    func teammateClone() throws -> URL {
+        let clone = folder.url.appending(path: "teammate")
+        _ = try rawGit(["-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", "-b", "feature/login",
+                        remotes.appending(path: "android-app.git").path, clone.path], in: folder.url)
+        return clone
+    }
+}
+
+/// git as a teammate: identity, local file transport allowed.
+func teammateGit(_ arguments: [String], in directory: URL) throws -> String {
+    try rawGit(["-c", "user.name=Teammate", "-c", "user.email=mate@gitfuse.invalid", "-c", "protocol.file.allow=always"]
+               + arguments, in: directory)
+}
+
 struct FixtureError: Error, CustomStringConvertible {
     var message: String
     var description: String { "make-fixtures.sh failed: \(message)" }

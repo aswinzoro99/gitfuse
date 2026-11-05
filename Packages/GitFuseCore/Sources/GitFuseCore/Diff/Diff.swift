@@ -88,7 +88,11 @@ public enum DiffParser {
         }
         func finishFile() {
             finishHunk()
-            if let finished = current { files.append(finished) }
+            if var finished = current {
+                if finished.isNewFile { finished.oldPath = nil }
+                if finished.isDeletedFile { finished.newPath = nil }
+                files.append(finished)
+            }
             current = nil
         }
 
@@ -105,6 +109,11 @@ public enum DiffParser {
                     continue
                 }
                 current?.rawHeader.append(rawLine.bytes)
+                // Binary and mode-only diffs have no ---/+++ lines; take the paths from the header.
+                if let paths = headerPaths(line) {
+                    current?.oldPath = paths.old
+                    current?.newPath = paths.new
+                }
                 continue
             }
             guard current != nil else { continue }
@@ -143,9 +152,9 @@ public enum DiffParser {
                 } else if text.hasPrefix("Binary files ") || text == "GIT binary patch" {
                     current?.isBinary = true
                 } else if text.hasPrefix("--- ") {
-                    if current?.oldPath == nil { current?.oldPath = path(after: "--- ", in: line) }
+                    if current?.isRename != true { current?.oldPath = path(after: "--- ", in: line) }
                 } else if text.hasPrefix("+++ ") {
-                    if current?.newPath == nil { current?.newPath = path(after: "+++ ", in: line) }
+                    if current?.isRename != true { current?.newPath = path(after: "+++ ", in: line) }
                 }
                 continue
             }
@@ -198,6 +207,30 @@ public enum DiffParser {
         else { return nil }
         return (oldStart, match.2.flatMap { Int($0) } ?? 1, newStart, match.4.flatMap { Int($0) } ?? 1,
                 String(match.5).trimmingCharacters(in: .whitespaces))
+    }
+
+    /// Paths from `diff --git a/<old> b/<new>`: quoted (`"a/…" "b/…"`), or unquoted where both are usually the same.
+    private static func headerPaths(_ line: Data.SubSequence) -> (old: String, new: String)? {
+        let text = String(decoding: line.dropFirst("diff --git ".count), as: UTF8.self)
+        if text.hasPrefix("\""), let end = text.dropFirst().firstIndex(of: "\"") {
+            let first = unquote(String(text[text.index(after: text.startIndex)..<end]))
+            var rest = text[text.index(after: end)...].trimmingCharacters(in: .whitespaces)
+            if rest.hasPrefix("\""), rest.hasSuffix("\""), rest.count >= 2 { rest = unquote(String(rest.dropFirst().dropLast())) }
+            guard first.hasPrefix("a/"), rest.hasPrefix("b/") else { return nil }
+            return (String(first.dropFirst(2)), String(rest.dropFirst(2)))
+        }
+        guard text.hasPrefix("a/") else { return nil }
+        // "a/x b/x": when both halves are equal the split is unambiguous even with spaces in the name.
+        let body = text.dropFirst(2)
+        let half = (body.count - 3) / 2
+        if body.count >= 3, (body.count - 3) % 2 == 0 {
+            let old = body.prefix(half)
+            let separatorStart = body.index(body.startIndex, offsetBy: half)
+            let new = body[body.index(separatorStart, offsetBy: 3)...]
+            if body[separatorStart...].hasPrefix(" b/"), old == new { return (String(old), String(new)) }
+        }
+        guard let separator = text.range(of: " b/", options: .backwards) else { return nil }
+        return (String(text[text.index(text.startIndex, offsetBy: 2)..<separator.lowerBound]), String(text[separator.upperBound...]))
     }
 
     /// `a/path`, `b/path` or `/dev/null` (nil). Quoted paths (git's C-style quoting) are unquoted.

@@ -82,8 +82,9 @@ import Testing
         #expect(diffs[1].isDeletedFile && diffs[1].newPath == nil && diffs[1].deletions == 1)
         #expect(diffs[2].isRename && diffs[2].similarity == 87 && diffs[2].oldPath == "old name.kt" && diffs[2].newPath == "new name.kt")
         #expect(diffs[2].hunks.isEmpty)
-        #expect(diffs[3].isBinary && diffs[3].hunks.isEmpty)
+        #expect(diffs[3].isBinary && diffs[3].hunks.isEmpty && diffs[3].newPath == "logo.png")
         #expect(diffs[4].modeChanged && diffs[4].oldMode == "100644" && diffs[4].newMode == "100755")
+        #expect(diffs[4].newPath == "run.sh")
     }
 
     @Test func keepsNoNewlineMarkersCarriageReturnsAndInvalidUTF8() throws {
