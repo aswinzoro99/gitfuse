@@ -229,7 +229,7 @@ final class ProjectSession: Identifiable {
                 guard !Task.isCancelled, let self else { return }
                 if let interval = self.autoFetchInterval, interval > 0, !ProcessInfo.processInfo.isLowPowerModeEnabled,
                    self.syncFlow == nil, self.commitFlow == nil, self.sequenceRun == nil {
-                    await self.fetchAll(title: "Auto-fetch")
+                    await self.fetchAll(title: "Auto-fetch", unattended: true)
                 }
             }
         })

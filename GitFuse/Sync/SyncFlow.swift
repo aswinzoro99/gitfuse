@@ -160,12 +160,14 @@ extension SyncFlow: PlanProgressSource {
 
 extension ProjectSession {
     /// Fetches every initialized repository (a network action, always logged), then refreshes status.
-    func fetchAll(title: String = "Fetch all") async {
+    /// - Parameter unattended: Auto-fetch: a shorter time limit, since nobody is there to cancel a stalled fetch.
+    func fetchAll(title: String = "Fetch all", unattended: Bool = false) async {
         guard let runner = appModelRunner, let graph, !isFetching else { return }
         isFetching = true
         defer { isFetching = false }
         let failures = await Fetcher.fetchAll(graph.initialized.map(\.path).filter { !settings.isLeftAlone($0) }, root: root, runner: runner,
-                                              action: ActionContext(ActionInfo(title: title), recorder: log))
+                                              action: ActionContext(ActionInfo(title: title), recorder: log),
+                                              timeout: unattended ? Fetcher.unattendedTimeout : Fetcher.attendedTimeout)
         fetchFailures = failures
         lastFetchAttempt = .now
         await refreshAfterFetch()

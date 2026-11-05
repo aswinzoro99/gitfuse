@@ -128,16 +128,30 @@ struct GitReader: Sendable {
 // MARK: - Fetch
 
 public enum Fetcher {
+    /// Auto-fetch runs unattended (no Cancel button), so a stalled connection, e.g. after the Mac slept mid-fetch,
+    /// must not hang it, and every later fetch, forever.
+    public static let unattendedTimeout: Duration = .seconds(180)
+    /// When the owner presses Fetch all: generous, for a big first fetch on a slow link, but never endless.
+    public static let attendedTimeout: Duration = .seconds(15 * 60)
+
     /// `git fetch --prune --no-recurse-submodules` in every repository that has a remote, in parallel (GitRunner caps
     /// the number of processes). GitFuse handles submodules itself, so git isn't asked to recurse.
-    public static func fetchAll(_ repositories: [String], root: URL, runner: GitRunner,
-                                action: ActionContext) async -> [String: GitCommandError] {
+    public static func fetchAll(_ repositories: [String], root: URL, runner: GitRunner, action: ActionContext,
+                                timeout: Duration = attendedTimeout) async -> [String: GitCommandError] {
         let reader = GitReader(runner: runner, root: root, action: action)
         return await withTaskGroup(of: (String, GitCommandError?).self) { group in
             for repository in repositories {
                 group.addTask {
                     guard !(await reader.remotes(repository)).isEmpty else { return (repository, nil) }
-                    let result = await reader.run(repository, ["fetch", "--prune", "--no-recurse-submodules"])
+                    let result = try? await runner.run(
+                        GitRunner.arguments(inRepository: repository, ["fetch", "--prune", "--no-recurse-submodules"]),
+                        in: root, action: action, timeout: .after(timeout))
+                    if let result, result.status == .timedOut {
+                        return (repository, GitCommandError(
+                            commandLine: result.record.commandLine,
+                            message: "No answer from the remote after \(timeout.components.seconds / 60) min, so GitFuse stopped this fetch. "
+                                + "Check your network or VPN, then Fetch all again."))
+                    }
                     guard let result, result.succeeded else {
                         return (repository, GitCommandError(result, fallback: "git fetch failed"))
                     }
