@@ -70,11 +70,12 @@ It is built for the owner's personal daily use first; monetization and public re
   [--env GITFUSE_DEBUG_SELECT_CHANGE=<project>:<repo>:<file or pointer/<path>> [--env GITFUSE_DEBUG_STAGE_SELECTED=1]]
   [--env GITFUSE_DEBUG_SHOW_DISCARD=<project>] [--env GITFUSE_DEBUG_COMMIT=<project>:<message> [--env GITFUSE_DEBUG_COMMIT_RUN=<branch>]]
   [--env GITFUSE_DEBUG_SYNC=<project>:pull|push[:run]] [--env GITFUSE_DEBUG_MODE=changes|history|branches]
-  [--env GITFUSE_DEBUG_HISTORY_SELECT=<n>]
+  [--env GITFUSE_DEBUG_HISTORY_SELECT=<n>] [--env GITFUSE_DEBUG_BRANCH_MERGE=<branch>]
   build/Build/Products/Debug/GitFuse.app --args -ApplePersistenceIgnoreState YES [-didCompleteFirstLaunch NO]`.
-  The app writes PNGs of each window every 1.5 s: `<window>.png`, `<window>-layers.png` and `<window>-sidebar.png`
-  (the split view's sidebar is a glass panel, so its hosting views are composited separately; colors and vibrancy in
-  that capture aren't reliable). `CFFIXED_USER_HOME` isolates Application Support but **not preferences** (they go
+  The app writes PNGs of each window every 1.5 s: `<window>.png`, `<window>-layers.png`, `<window>-sidebar.png` (the
+  split view's sidebar is a glass panel, so its hosting views are composited separately) and `<window>-composite.png`
+  (hosting + scroll document views composited: on macOS 27 SwiftUI scroll-view contents don't draw in `<window>.png`;
+  the composite is drawn at half size in the lower-left). Colors and vibrancy in the composites aren't reliable. `CFFIXED_USER_HOME` isolates Application Support but **not preferences** (they go
   through cfprefsd and are shared with the owner's copy), so override preferences with `--args -key value` (read-only)
   instead of changing them. **Always pass `-ApplePersistenceIgnoreState YES`**: otherwise macOS restores the owner's
   project tabs into the test copy (and it reads those real repos). Never launch the binary directly without the

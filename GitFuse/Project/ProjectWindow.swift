@@ -139,6 +139,10 @@ struct ProjectWindow: View {
             SyncSheet(flow: flow, session: session) { session.syncFlow = nil }
                 .interactiveDismissDisabled(flow.phase == .running)
         }
+        .sheet(item: $session.actionPlan) { model in
+            ActionPlanSheet(model: model) { session.actionPlan = nil }
+                .interactiveDismissDisabled(model.phase == .running)
+        }
         .focusedSceneValue(\.mainMode, $mainMode)
         .focusedSceneValue(\.projectSession, session)
         .focusedSceneValue(\.commandLogVisible, $showsCommandLog)

@@ -46,7 +46,7 @@ enum DebugHarness {
 
     /// Draws every hosting view inside `root` (the root itself first) at its position, on the window background
     /// color of `root`'s appearance.
-    private static func composite(_ root: NSView) -> Data? {
+    private static func composite(_ root: NSView, classes: [String] = ["HostingView"]) -> Data? {
         let scale = root.window?.backingScaleFactor ?? 2
         let size = root.bounds.size
         guard size.width > 0, size.height > 0,
@@ -64,14 +64,17 @@ enum DebugHarness {
         var views: [NSView] = [root]
         func collect(_ view: NSView) {
             for subview in view.subviews where !subview.isHidden {
-                if String(describing: type(of: subview)).contains("HostingView") { views.append(subview) }
+                let name = String(describing: type(of: subview))
+                if classes.contains(where: name.contains) { views.append(subview) }
                 collect(subview)
             }
         }
         collect(root)
         for view in views {
             guard !view.bounds.isEmpty, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
-            view.cacheDisplay(in: view.bounds, to: bitmap)
+            root.effectiveAppearance.performAsCurrentDrawingAppearance {
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+            }
             var rect = view.convert(view.bounds, to: root)
             if root.isFlipped { rect.origin.y = size.height - rect.maxY }
             bitmap.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
@@ -133,7 +136,10 @@ enum DebugHarness {
                   !view.bounds.isEmpty,
                   let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
             else { continue }
-            view.cacheDisplay(in: view.bounds, to: bitmap)
+            // Draw with the window's appearance, so dynamic system colors (textBackgroundColor…) resolve like on screen.
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+            }
             let name = window.title.isEmpty ? "window-\(index)" : window.title
             let safeName = name.replacing(/[^A-Za-z0-9 _-]/, with: "_")
             let tabbed = (window.tabbedWindows?.count ?? 0) > 1 ? "-tab" : ""
@@ -146,6 +152,11 @@ enum DebugHarness {
             if let sidebar = firstSubview(of: view, where: { String(describing: type(of: $0)).contains("SidebarStyleContext") }),
                let data = composite(sidebar) {
                 try? data.write(to: directory.appending(path: "\(safeName)\(tabbed)-sidebar.png"))
+            }
+            // macOS 27 doesn't draw SwiftUI scroll-view contents through the window's cacheDisplay; composite the
+            // hosting and document views one by one instead.
+            if let data = composite(view, classes: ["HostingView", "DocumentView"]) {
+                try? data.write(to: directory.appending(path: "\(safeName)\(tabbed)-composite.png"))
             }
             dumpHierarchy(view, window: name)
             if let layerImage = renderLayers(of: view) {

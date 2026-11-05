@@ -598,3 +598,37 @@ sheet with a planted Google key, a full push (5 remotes match), and the rejected
 ### Known issues
 - Search doesn't query git for commits not yet loaded. No path filter ("history of this file").
 - Graph lines are drawn per row; very wide graphs (many parallel branches) get wide.
+
+## Phase 6 — Branches, drag-and-drop, create / switch / delete ✅ (2026-11-05)
+
+### Built
+- **Core** (`Branches/Branches.swift`): `BranchLoader` (local + remote-tracking branches via `for-each-ref`, ahead/behind
+  per upstream, commits not on HEAD for cherry-picking); `BranchPlanner.predict` (up to date / fast-forward / clean /
+  N conflicts / not possible, from `merge-base --is-ancestor` and `merge-tree --write-tree --name-only -z`, nothing touched)
+  and `BranchPlanner.plan` for merge, rebase, fast-forward, switch-and-merge, push, update (`merge --ff-only`, or
+  `fetch . <remote>:<branch>` for a branch that isn't checked out), cherry-pick, switch, check out a remote branch,
+  create (optionally also in submodules), delete (`-d`; `-D` destructive) and bump a submodule to its upstream.
+- **App**: Branches view (⌃⌘3): Local and Remote columns of cards (name, HEAD, ↑↓, last commit); **drag** a card onto
+  another (merge / rebase / fast-forward / update / push), a **commit chip** onto the current branch (cherry-pick), a
+  **submodule** onto "Latest on remote" (bump + stage the pointer); **two-click** (click source, click target; Esc
+  cancels), **right-click** menus and **double-click to switch**. Each opens a drop menu with predictions, then an
+  **action plan card** (shared sheet for single-plan actions: prediction, commands with explanations, Copy as script,
+  red "I understand" confirmation for destructive steps, live progress, Retry, "Delete Anyway…" after `-d` refuses).
+  New Branch… (⇧⌘B): name, start point, switch to it, also in selected submodules. Gesture help panel on the right.
+- DebugHarness: appearance-correct captures and a composite capture (macOS 27 scroll views); `GITFUSE_DEBUG_MODE`,
+  `GITFUSE_DEBUG_BRANCH_MERGE`.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Across submodules | Off by default (owner's submodules have independent branches); offered for "New branch" only |
+| Merge | `merge --no-edit <branch>`: fast-forward when possible, merge commit otherwise |
+| Update | Fast-forward only, also for branches that aren't checked out |
+| Cherry-pick | Only onto the current branch |
+| Delete | Local only, `-d` first; `-D` only after git refuses, with an explicit destructive confirmation. Remote branches are never deleted |
+| Conflicts | A merge/rebase/cherry-pick that conflicts stops the plan with git's output; resolving is Phase 6b |
+| Drag payload | Plain-text payloads (no custom pasteboard type) |
+
+### Known issues
+- Drag-and-drop, two-click and context menus aren't automated (checklist); plans and predictions are tested.
+- No branch rename; no remote branch deletion; no tags UI.

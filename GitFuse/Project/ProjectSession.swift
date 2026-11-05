@@ -37,6 +37,8 @@ final class ProjectSession: Identifiable {
     var commitFlow: CommitFlow?
     /// The pull or push sheet, while it's open.
     var syncFlow: SyncFlow?
+    /// A single action's plan card (branch actions, stash, conflicts, sequences, undo), while it's open.
+    var actionPlan: ActionPlan?
     /// A fetch (manual or scheduled) is running.
     var isFetching = false
     /// Repositories whose last fetch failed, with git's message.
