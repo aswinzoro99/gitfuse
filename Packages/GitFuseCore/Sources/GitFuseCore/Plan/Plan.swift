@@ -43,24 +43,70 @@ public struct PlanStep: Identifiable, Hashable, Sendable {
     }
 }
 
-/// An ordered list of steps the owner reviews (as a plan card) before anything runs.
-///
-/// Phase 1 only defines the types and the approval guard; the plan card UI and runner arrive with the plan engine.
+/// The steps of a plan that belong together, usually everything done in one repository ("libs/core: add, commit").
+public struct PlanStage: Identifiable, Hashable, Sendable {
+    public let id: UUID
+    /// Repository path relative to the project root; empty for the root repository.
+    public var repository: String
+    /// What the stage does, in a few words ("Commit 2 files", "Record icons' new commit").
+    public var summary: String
+    public var steps: [PlanStep]
+
+    public init(id: UUID = UUID(), repository: String, summary: String, steps: [PlanStep]) {
+        self.id = id
+        self.repository = repository
+        self.summary = summary
+        self.steps = steps
+    }
+}
+
+/// An ordered list of steps the owner reviews (as a plan card) before anything runs, grouped into stages.
 public struct Plan: Identifiable, Sendable {
     public let id: UUID
     public var title: String
     /// Every step runs with this directory as its working directory.
     public var projectRoot: URL
-    public var steps: [PlanStep]
+    public var stages: [PlanStage]
 
-    public init(id: UUID = UUID(), title: String, projectRoot: URL, steps: [PlanStep]) {
+    public init(id: UUID = UUID(), title: String, projectRoot: URL, stages: [PlanStage]) {
         self.id = id
         self.title = title
         self.projectRoot = projectRoot
-        self.steps = steps
+        self.stages = stages
     }
 
+    /// A plan whose consecutive steps in the same repository form one stage each.
+    public init(id: UUID = UUID(), title: String, projectRoot: URL, steps: [PlanStep]) {
+        var stages: [PlanStage] = []
+        for step in steps {
+            if let last = stages.last, last.repository == step.repository {
+                stages[stages.count - 1].steps.append(step)
+            } else {
+                stages.append(PlanStage(repository: step.repository, summary: step.explanation, steps: [step]))
+            }
+        }
+        self.init(id: id, title: title, projectRoot: projectRoot, stages: stages)
+    }
+
+    /// Every step, in the order they run.
+    public var steps: [PlanStep] { stages.flatMap(\.steps) }
+
     public var hasDestructiveSteps: Bool { steps.contains { $0.effectiveRisk == .destructive } }
+
+    /// The plan as a zsh script (`set -e`, stops at the first failure like the plan does), for "Copy as script".
+    public func script(displayExecutable: String = "git") -> String {
+        var lines: [ShellQuoting.ScriptLine] = []
+        for stage in stages {
+            for (index, step) in stage.steps.enumerated() {
+                lines.append(ShellQuoting.ScriptLine(
+                    directory: projectRoot.path,
+                    command: ShellQuoting.commandLine(executable: displayExecutable, arguments: step.gitArguments),
+                    comment: index == 0 ? "\(stage.repository.isEmpty ? projectRoot.lastPathComponent : stage.repository): \(stage.summary)" : nil
+                ))
+            }
+        }
+        return ShellQuoting.script(lines)
+    }
 
     /// Records the owner's approval. This is the only way to create an `ApprovedPlan`, which `GitRunner` requires
     /// before it runs a `historyOrRemote` command.

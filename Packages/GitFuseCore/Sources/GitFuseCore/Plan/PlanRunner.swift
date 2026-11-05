@@ -1,0 +1,237 @@
+import Foundation
+
+/// The state of one step while a plan runs.
+public enum PlanStepState: Hashable, Sendable {
+    case pending
+    case running
+    case succeeded(duration: TimeInterval)
+    case failed(GitCommandError, exitCode: Int32?)
+    /// A later step that didn't run because an earlier one failed or the owner stopped the plan.
+    case notRun
+}
+
+/// What a plan run reports as it goes.
+public enum PlanRunEvent: Sendable {
+    case stepStarted(PlanStep.ID)
+    /// Output as it arrives (stdout and stderr together, in order), for the running step.
+    case output(PlanStep.ID, String)
+    case stepFinished(PlanStep.ID, PlanStepState)
+    case finished(PlanRunSummary)
+}
+
+public struct PlanRunSummary: Sendable {
+    public var states: [PlanStep.ID: PlanStepState]
+    /// The step that failed (nothing after it ran), or nil when the plan finished.
+    public var failedStep: PlanStep.ID?
+    public var wasStopped: Bool
+
+    public var succeeded: Bool { failedStep == nil && !wasStopped }
+}
+
+/// Runs an approved plan's steps in order through `GitRunner`: one step at a time, stops at the first failure,
+/// records every command under one Command log action, and can retry from the step that failed.
+///
+/// This is the only path that runs `historyOrRemote` commands (GitRunner refuses them without an approved plan).
+public actor PlanRunner {
+    public nonisolated let plan: ApprovedPlan
+    private let runner: GitRunner
+    private let action: ActionContext
+    private var states: [PlanStep.ID: PlanStepState]
+    private var output: [PlanStep.ID: String] = [:]
+    private var subscribers: [UUID: AsyncStream<PlanRunEvent>.Continuation] = [:]
+    private var current: Task<PlanRunSummary, Never>?
+    private var stopRequested = false
+
+    public init(plan: ApprovedPlan, runner: GitRunner, action: ActionContext) {
+        self.plan = plan
+        self.runner = runner
+        self.action = action
+        states = Dictionary(uniqueKeysWithValues: plan.plan.steps.map { ($0.id, PlanStepState.pending) })
+    }
+
+    public var stepStates: [PlanStep.ID: PlanStepState] { states }
+    public var stepOutput: [PlanStep.ID: String] { output }
+
+    public func events() -> AsyncStream<PlanRunEvent> {
+        let (stream, continuation) = AsyncStream<PlanRunEvent>.makeStream(bufferingPolicy: .unbounded)
+        let id = UUID()
+        subscribers[id] = continuation
+        continuation.onTermination = { _ in Task { await self.removeSubscriber(id) } }
+        return stream
+    }
+
+    /// Runs from `startIndex` (0, or the failed step's index to retry). Earlier steps keep their state.
+    @discardableResult
+    public func run(from startIndex: Int = 0) async -> PlanRunSummary {
+        if let current { return await current.value }
+        stopRequested = false
+        let task = Task { await self.execute(from: startIndex) }
+        current = task
+        let summary = await task.value
+        current = nil
+        return summary
+    }
+
+    /// Stops the running command (git gets SIGTERM, then SIGKILL) and skips the rest.
+    public func stop() {
+        stopRequested = true
+        current?.cancel()
+    }
+
+    /// The index of the step a retry should start from: the failed one, or the first one that didn't run.
+    public var retryIndex: Int? {
+        let steps = plan.plan.steps
+        return steps.firstIndex { step in
+            switch states[step.id] {
+            case .failed?, .notRun?, .pending?: true
+            default: false
+            }
+        }
+    }
+
+    private func execute(from startIndex: Int) async -> PlanRunSummary {
+        let steps = plan.plan.steps
+        for step in steps[startIndex...] {
+            states[step.id] = .pending
+            output[step.id] = nil
+        }
+        var failed: PlanStep.ID?
+        for (index, step) in steps.enumerated() where index >= startIndex {
+            if stopRequested || Task.isCancelled {
+                markNotRun(after: index - 1)
+                return finish(failed: nil, stopped: true)
+            }
+            states[step.id] = .running
+            broadcast(.stepStarted(step.id))
+            let id = step.id
+            let result: CommandResult
+            do {
+                result = try await runner.run(step, of: plan, action: action, timeout: .none) { [weak self] chunk in
+                    let text = String(decoding: chunk.data, as: UTF8.self)
+                    Task { await self?.appendOutput(text, to: id) }
+                }
+            } catch {
+                let state = PlanStepState.failed(GitCommandError(commandLine: step.gitArguments.joined(separator: " "),
+                                                                 message: "\(error)"), exitCode: nil)
+                states[step.id] = state
+                broadcast(.stepFinished(step.id, state))
+                failed = step.id
+                markNotRun(after: index)
+                break
+            }
+            let state: PlanStepState
+            if result.succeeded {
+                state = .succeeded(duration: result.record.duration ?? 0)
+            } else {
+                state = .failed(GitCommandError(result, fallback: "git failed"), exitCode: result.exitCode)
+            }
+            output[step.id] = combinedOutput(result)
+            states[step.id] = state
+            broadcast(.stepFinished(step.id, state))
+            if case .failed = state {
+                if result.status == .cancelled || stopRequested {
+                    markNotRun(after: index)
+                    return finish(failed: step.id, stopped: true)
+                }
+                failed = step.id
+                markNotRun(after: index)
+                break
+            }
+        }
+        return finish(failed: failed, stopped: false)
+    }
+
+    private func combinedOutput(_ result: CommandResult) -> String {
+        [result.stdoutText, result.stderrText].filter { !$0.isEmpty }.joined(separator: result.stdoutText.hasSuffix("\n") ? "" : "\n")
+    }
+
+    private func appendOutput(_ text: String, to id: PlanStep.ID) {
+        guard case .running? = states[id] else { return }
+        output[id, default: ""] += text
+        broadcast(.output(id, text))
+    }
+
+    private func markNotRun(after index: Int) {
+        let steps = plan.plan.steps
+        guard index + 1 < steps.count else { return }
+        for step in steps[(index + 1)...] {
+            states[step.id] = .notRun
+            broadcast(.stepFinished(step.id, .notRun))
+        }
+    }
+
+    private func finish(failed: PlanStep.ID?, stopped: Bool) -> PlanRunSummary {
+        let summary = PlanRunSummary(states: states, failedStep: failed, wasStopped: stopped)
+        broadcast(.finished(summary))
+        return summary
+    }
+
+    private func broadcast(_ event: PlanRunEvent) {
+        for continuation in subscribers.values { continuation.yield(event) }
+    }
+
+    private func removeSubscriber(_ id: UUID) {
+        subscribers[id] = nil
+    }
+}
+
+/// Plain-English explanations of the parts of a git command line, for the plan card's dotted-underline tooltips.
+public enum CommandExplanation {
+    /// One explanation per argument index (only arguments worth explaining).
+    public static func explanations(for arguments: [String]) -> [Int: String] {
+        var result: [Int: String] = [:]
+        var index = 0
+        var subcommandIndex: Int?
+        while index < arguments.count {
+            let argument = arguments[index]
+            if argument == "-C", index + 1 < arguments.count {
+                result[index] = "Run in \(arguments[index + 1]) (that repository), not the project folder."
+                index += 2
+                continue
+            }
+            if argument == "--literal-pathspecs" {
+                result[index] = "Treat file names literally, so characters like * or : in a name are never patterns."
+                index += 1
+                continue
+            }
+            if subcommandIndex == nil, !argument.hasPrefix("-") {
+                subcommandIndex = index
+                result[index] = subcommand(argument, rest: Array(arguments[(index + 1)...]))
+                index += 1
+                continue
+            }
+            if let explanation = option(argument, subcommand: subcommandIndex.map { arguments[$0] }) {
+                result[index] = explanation
+            }
+            index += 1
+        }
+        return result
+    }
+
+    private static func subcommand(_ name: String, rest: [String]) -> String? {
+        switch name {
+        case "commit": "Record what's staged in this repository as a new commit."
+        case "add": "Stage these paths for the next commit. A submodule path stages the commit the submodule has checked out (its new pointer)."
+        case "switch": rest.contains("-c")
+            ? "Create a branch at the current commit and move onto it. Files and staged changes stay as they are."
+            : "Move onto this branch."
+        case "restore": "Put files back from a commit (or unstage them)."
+        case "clean": "Delete untracked files."
+        case "rm": "Remove paths from the index."
+        default: nil
+        }
+    }
+
+    private static func option(_ argument: String, subcommand: String?) -> String? {
+        switch (subcommand, argument) {
+        case ("commit", "-m"): "The commit message follows."
+        case ("switch", "-c"): "Create the branch first."
+        case (_, "--"): "Everything after this is a path, never an option."
+        case ("restore", "--source=HEAD"): "Take the files from the last commit."
+        case ("restore", "--staged"): "Reset the staged version."
+        case ("restore", "--worktree"): "Reset the file on disk."
+        case ("clean", "-f"): "Really delete (git refuses without it)."
+        default: nil
+        }
+    }
+}
