@@ -235,6 +235,8 @@ private struct StepEditor: View {
                 } label: {
                     Image(systemName: "ellipsis")
                 }
+                .accessibilityLabel("Step actions")
+                .help("Move or delete this step")
                 .menuStyle(.borderlessButton)
                 .fixedSize()
             }
@@ -444,6 +446,9 @@ struct SequenceRunSheet: View {
                     HStack(spacing: 3) {
                         ForEach(run.expanded) { step in Capsule().fill(color(run.stepStates[step.id])).frame(height: 5) }
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Progress")
+                    .accessibilityValue("\(run.expanded.filter { run.stepStates[$0.id] == .done }.count) of \(run.expanded.count) steps done")
                 }
             }
             .padding(18)

@@ -266,6 +266,9 @@ struct ProgressSegments: View {
                     Capsule().fill(color(flow.state(of: stage))).frame(height: 5)
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Progress")
+            .accessibilityValue("\(plan.stages.filter { if case .succeeded = flow.state(of: $0) { true } else { false } }.count) of \(plan.stages.count) repositories done")
             HStack(spacing: 14) {
                 legend("Pending", "circle", .secondary)
                 legend("Running", "arrow.triangle.2.circlepath", .blue)

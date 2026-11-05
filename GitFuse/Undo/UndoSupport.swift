@@ -132,8 +132,7 @@ struct UndoToast: View {
                 } label: {
                     Label("Undo", systemImage: "arrow.uturn.backward")
                 }
-                .keyboardShortcut("z", modifiers: [.command, .option])
-                .help("Undo this (⌥⌘Z)")
+                .help("Undo this (⌥⌘Z, Project menu)")
                 Button {
                     session.undoOffer = nil
                 } label: {

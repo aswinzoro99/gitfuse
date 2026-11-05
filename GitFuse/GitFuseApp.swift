@@ -162,6 +162,9 @@ private struct AppCommands: Commands {
                 if let session { Pasteboard.copy(session.root.path) }
             }
             .disabled(session == nil)
+            Button(session?.undoOffer.map { "Undo “\($0.point.title)”…" } ?? "Undo Last Action…") { session?.beginUndo() }
+                .keyboardShortcut("z", modifiers: [.command, .option])
+                .disabled(session?.undoOffer == nil)
             Button("Project Settings…") { session?.showsProjectSettings = true }
                 .keyboardShortcut(";")
                 .disabled(session?.assessment == nil)
