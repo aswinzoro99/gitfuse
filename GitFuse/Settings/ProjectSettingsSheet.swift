@@ -6,6 +6,7 @@ import SwiftUI
 struct ProjectSettingsSheet: View {
     @Bindable var session: ProjectSession
     let close: () -> Void
+    @State private var staleUndoPoints: [String: [String]]?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -67,6 +68,32 @@ struct ProjectSettingsSheet: View {
             } label: {
                 Text("Sync")
             }
+            GroupBox {
+                HStack {
+                    let count = staleUndoPoints?.values.reduce(0) { $0 + $1.count } ?? 0
+                    Text(staleUndoPoints == nil ? "Checking…"
+                         : count == 0 ? "GitFuse keeps the newest \(UndoPlanner.kept) per repository. Nothing older to remove."
+                         : "\(count) undo point\(count == 1 ? " is" : "s are") older than the newest \(UndoPlanner.kept) in \(staleUndoPoints!.count == 1 ? "a repository" : "\(staleUndoPoints!.count) repositories").")
+                        .font(.callout)
+                    Spacer()
+                    Button("Remove Old…") {
+                        guard let stale = staleUndoPoints else { return }
+                        let model = ActionPlan(plan: UndoPlanner.cleanUpPlan(stale, root: session.root, rootName: session.name),
+                                               summary: "Deletes old refs under refs/gitfuse/snapshots/. Branches and commits you can see aren't touched.",
+                                               session: session)
+                        model.isUndo = true
+                        close()
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(300))
+                            session.actionPlan = model
+                        }
+                    }
+                    .disabled((staleUndoPoints?.isEmpty ?? true))
+                }
+                .padding(4)
+            } label: {
+                Text("Undo points")
+            }
             HStack {
                 Text("Saved in ~/Library/Application Support/GitFuse/projects/. GitFuse never writes settings into your repo.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -76,6 +103,11 @@ struct ProjectSettingsSheet: View {
         }
         .padding(20)
         .frame(width: 560)
+        .task {
+            guard let runner = session.appModelRunner else { return }
+            staleUndoPoints = await UndoPlanner.staleSnapshots(session.graph?.initialized.map(\.path) ?? [], root: session.root, runner: runner,
+                                                               action: ActionContext(.background("Count undo points"), recorder: session.log))
+        }
     }
 
     private func included(_ path: String) -> Binding<Bool> {

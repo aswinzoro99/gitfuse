@@ -135,6 +135,32 @@ public enum UndoPlanner {
         return problems
     }
 
+    /// Undo points kept per repository when cleaning up.
+    public static let kept = 20
+
+    /// Undo-point refs beyond the newest `kept`, per repository (ids sort by time, so newest first by name).
+    public static func staleSnapshots(_ repositories: [String], root: URL, runner: GitRunner, action: ActionContext) async -> [String: [String]] {
+        let reader = GitReader(runner: runner, root: root, action: action)
+        var result: [String: [String]] = [:]
+        for repository in repositories {
+            let refs = (await reader.text(repository, ["for-each-ref", "--sort=-refname", "--format=%(refname)", "refs/gitfuse/snapshots"]))?
+                .split(separator: "\n").map(String.init) ?? []
+            if refs.count > kept { result[repository] = Array(refs.dropFirst(kept)) }
+        }
+        return result
+    }
+
+    /// Removes old undo points. Destructive (a commit only an undo point remembers could be lost), so it's confirmed.
+    public static func cleanUpPlan(_ stale: [String: [String]], root: URL, rootName: String) -> Plan {
+        let repositories = stale.keys.sorted { depth($0) != depth($1) ? depth($0) < depth($1) : $0 < $1 }
+        return Plan(title: "Remove old undo points", projectRoot: root, steps: repositories.flatMap { repository in
+            (stale[repository] ?? []).map { reference in
+                PlanStep(repository: repository, arguments: ["update-ref", "-d", reference],
+                         explanation: "Forget this undo point in \(repository.isEmpty ? rootName : repository) (the newest \(kept) stay). Branches aren't touched.")
+            }
+        })
+    }
+
     /// Moves every repository back, parents first. Commits come back as staged changes; merges and pulls are undone
     /// with `reset --keep` (it refuses rather than overwrite local edits). Branches the plan created are deleted.
     public static func undoPlan(_ point: UndoPoint, root: URL, rootName: String) -> Plan {

@@ -126,3 +126,27 @@ import Testing
         #expect(moved.first?.contains("moved since") == true)
     }
 }
+
+@Suite struct UndoPruningTests {
+    @Test func cleansUpAllButTheNewestUndoPointsWithConfirmation() async throws {
+        let fixtures = try FreshFixtures()
+        let root = fixtures.androidApp
+        let runner = GitRunner(installation: testInstallation())
+        let sink = RecordingSink()
+        for day in 1...25 {
+            _ = try rawGit(["update-ref", String(format: "refs/gitfuse/snapshots/202610%02d-120000", day), "HEAD"], in: root)
+        }
+        let stale = await UndoPlanner.staleSnapshots(["", "libs/core"], root: root, runner: runner, action: sink.context())
+        #expect(stale.keys.sorted() == [""])
+        #expect(stale[""]?.count == 25 - UndoPlanner.kept)
+        #expect(stale[""]?.first == "refs/gitfuse/snapshots/20261005-120000")
+        let plan = UndoPlanner.cleanUpPlan(stale, root: root, rootName: "android-app")
+        #expect(plan.hasDestructiveSteps)
+        #expect(throws: (any Error).self) { try plan.approve() }
+        #expect(try await plan.approve(confirmingDestructiveSteps: true).run(with: runner, action: sink.context()).failure == nil)
+        let left = try rawGit(["for-each-ref", "--format=%(refname)", "refs/gitfuse/snapshots"], in: root).split(separator: "\n")
+        #expect(left.count == UndoPlanner.kept)
+        #expect(left.contains { $0.hasSuffix("20261025-120000") })
+        #expect(!left.contains { $0.hasSuffix("20261001-120000") })
+    }
+}

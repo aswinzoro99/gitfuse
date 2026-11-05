@@ -42,6 +42,8 @@ final class SequenceRun: Identifiable {
     @ObservationIgnored private var waiter: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var stopRequested = false
     @ObservationIgnored private let action: ActionInfo
+    /// Something was pushed during the run, so it can't be offered for undo ("until you push").
+    @ObservationIgnored private var pushed = false
 
     init(sequence: GitSequence, session: ProjectSession) {
         self.sequence = sequence
@@ -75,6 +77,10 @@ final class SequenceRun: Identifiable {
         session.rememberRun(of: sequence, values: values)
         phase = .running
         stepStates = Dictionary(uniqueKeysWithValues: expanded.map { ($0.id, StepState.pending) })
+        // One undo point for the run's git steps (pulls and pushes inside it are planned as they come).
+        let gitSteps = expanded.flatMap { step -> [PlanStep] in if case .git(let steps) = step.body { steps } else { [] } }
+        let undoPoint = await session.saveUndoPoint(for: Plan(title: action.title, projectRoot: session.root, steps: gitSteps),
+                                                    action: ActionContext(action, recorder: session.log))
         var succeeded = true
         for step in expanded {
             if stopRequested { break }
@@ -97,6 +103,7 @@ final class SequenceRun: Identifiable {
         }
         for step in expanded where stepStates[step.id] == .pending { stepStates[step.id] = .skipped }
         currentStep = nil
+        if !pushed { await session.offerUndo(undoPoint) }
         session.finishRun(of: sequence, succeeded: succeeded && !stopRequested)
         phase = succeeded && !stopRequested ? .finished : .stopped
     }
@@ -163,6 +170,13 @@ final class SequenceRun: Identifiable {
         let controller = PlanRunController(approved: approved, gitRunner: runner, action: context)
         controllers[step.id] = controller
         let summary = await controller.run()
+        let pushedNow = plan.steps.contains { step in
+            guard CommandClassifier.classify(step.arguments).subcommand == "push", case .succeeded? = controller.states[step.id] else { return false }
+            return true
+        }
+        if pushedNow {
+            pushed = true
+        }
         await session?.refreshAndWait(repositories: Set(plan.steps.map(\.repository)))
         if summary.succeeded { return .success }
         if let failed = controller.failedStep, case .failed(let error, _)? = controller.states[failed.id] {
