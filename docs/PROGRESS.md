@@ -431,3 +431,97 @@ Setup: `Scripts/make-fixtures.sh`, run the GitFuse scheme, open `$TMPDIR/gitfuse
 
 ### Next
 Phase 4: plan engine + cascade commit (the commit panel). Start a fresh session with the Phase 4 prompt.
+
+## Phase 4 — Plan engine + cascade commit ✅ (2026-11-05)
+
+### Built
+**GitFuseCore** (133 tests):
+- Plans get **stages** (one per repository, several commands each) and `script()` for "Copy as script".
+- `PlanRunner` (actor): runs an approved plan step by step through `GitRunner` (no timeout), streams output, stops at the
+  first failure (later steps become "not run"), `run(from:)` retries from the failed step, `stop()` stops the running
+  command. All commands of a run go under one Command log action.
+- `CommandExplanation`: plain-English text for `-C`, the subcommand, `-m`, `-c`, `--`, `--literal-pathspecs`… (the plan
+  card's dotted-underline tooltips).
+- `CommitPlanner`: commits **exactly what's staged** in each repository, **deepest first** (ties in tree order); each
+  parent of a committed submodule gets `git add -- <submodule>` + its commit, up to the root (pointer-only stages get the
+  message "Bump <names>"). Repos can be left out; "record them too" adds a submodule's existing unrecorded commits.
+- Pre-flight checks: detached HEAD (**blocks until the owner picks**: create a named branch or switch to a branch already
+  at that commit), merge/rebase/cherry-pick/revert in progress (blocks), conflicts (blocks), empty message (blocks),
+  a pointer that would move backwards (checkout behind/diverged; blocks), a pointer GitFuse can't verify (attention),
+  the parent's upstream recording a newer submodule (attention), no `user.email` (attention), hooks that will run
+  (info), changes left out of the commit and unrecorded submodule commits (attention, with one-click fixes).
+- `CommitProbe` (read-only): `config --get user.email`, operation markers in the git directory, branches at HEAD
+  (`for-each-ref --points-at HEAD`), hooks via `rev-parse --git-path hooks` (honours `core.hooksPath`).
+
+**App**
+- **Commit box** under the changes list: "What did you change?", "Commit across N repos…" (⌘↩). Disabled until something
+  is checked and a message is written. Nothing runs from it: it opens the plan.
+- **Plan sheet** (boards 2 and 2b): header ("Commit across 5 repos", message, command count, "Nothing has run yet");
+  pre-flight cards with fixes (branch name field + Create Branch / Switch to <branch>, Record them too, Include, Leave
+  out); passed checks; numbered steps per repo with branch (or "detached → feature/login"), file/pointer badge, hooks,
+  include switch, editable message, pointer rows ("icons +1 commit — its commit from this plan"), commands with hover
+  explanations; Copy as script / Cancel / Run N steps.
+- **Run**: re-reads status and facts first; if the plan changed (staged/committed elsewhere meanwhile) it shows the new
+  plan with "Something changed… review it again" instead of running. Then steps go pending → running → done, with
+  segments, live output, durations and each repo's new commit hash.
+- **Failure**: "Stopped at step 2 of 8", which repos are committed and which still point at old commits, git's/the hook's
+  output (Copy output), "changes are still staged; commits that finished are kept", **Retry from step N**. Stop while
+  running.
+- Success clears the message; the changes list and sidebar update through the normal refresh.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Branch habit | Each submodule is its own repo with its own branches (owner's Flutter monorepo); **no branch-mismatch warnings** |
+| Detached HEAD | Ask every time: create a branch (owner types the name) or switch to a branch already at HEAD |
+| Messages | One message pre-fills every repo; each is editable in the plan. Pointer-only repos default to "Bump <submodules>" |
+| Parent message | Just the owner's text (no submodule list) |
+| Commit box | Under the changes list (GitHub Desktop style); per-repo messages in the plan sheet. The design's right-hand panel isn't used |
+| What's committed | Exactly what's checked (staged); parents record committed submodules automatically. No `git add` of files in the plan |
+| Hooks / signing | Hooks run normally (never `--no-verify`); no signing in use |
+| Failure | Stop, explain, keep finished commits, Retry from the failed step. No skip. Undo is Phase 9 |
+| Order | Deepest first; among equal depth, tree order (`.gitmodules` order) |
+
+### Verified
+- Tests on fixture copies: the login feature across icons, design-system (pointer only), network (detached → new
+  branch), core and the parent; every parent records exactly its submodule's new HEAD; a failing pre-commit hook stops at
+  libs/core, keeps icons' commit, doesn't run the rest, and Retry finishes; a backwards pointer blocks; leaving repos
+  out and recording existing commits; operation-in-progress blocks; probes are read-only.
+- In the app (DebugHarness `GITFUSE_DEBUG_COMMIT[_RUN]`): the review sheet, a full run (git afterwards: icons fbedebd,
+  core 82cc5a8, network on feature/login 68b53b5, design-system "Bump icons" 310aafd, parent records all three) and the
+  failure sheet with a ktlint-style hook.
+
+### Known issues / notes
+- Real clicks, typing in the sheet and keyboard shortcuts aren't automated (checklist).
+- "Then check & push" from board 2 is Phase 5. Undo ("Undo steps 1–3…") is Phase 9.
+- A merge in progress blocks committing (even though a commit would conclude it); finishing merges in-app is Phase 6b.
+- Missing `user.email` is only a warning: git may guess an address from the Mac's name.
+- If the owner stages more files in Terminal while the sheet is open, Run shows the updated plan instead of running.
+- A test copy with a sheet open ignores `terminate`; the harness falls back to `forceTerminate` (CLAUDE.md).
+
+### Manual test checklist
+Setup: `Scripts/make-fixtures.sh`, run the GitFuse scheme, open `$TMPDIR/gitfuse-fixtures/work/android-app`.
+
+1. **Box.** With nothing checked the button says "Commit" (disabled) and "Check the changes you want to commit".
+2. **Check the feature.** Check the android-app, libs/core, libs/network and icons sections. Type "Login: token refresh +
+   retry on 401". The button reads "Commit across 5 repos…". Press ⌘↩.
+3. **Plan.** 5 steps: icons, libs/core, libs/network, libs/design-system (pointer only, "Bump icons"), android-app
+   (1 file + 3 pointers). Red card: libs/network detached; Run is disabled. Hover dotted words in a command.
+4. **Fix.** Type "feature/login", Create Branch: the card turns green ("moves onto feature/login"), step 3 starts with
+   `git -C libs/network switch -c feature/login`. Edit libs/core's message.
+5. **Run.** Steps turn green with commit hashes; "Committed 5 repos". In Terminal: `git -C …/android-app log -1`,
+   `git -C … ls-tree HEAD libs/` matches each submodule's `git rev-parse HEAD`; libs/network is on feature/login.
+6. **Copy as script** (before running, on fresh fixtures): paste into a file; it's the same commands with `set -e`.
+7. **Failure.** Fresh fixtures; add `.git/modules/libs/core/hooks/pre-commit` (`exit 1`, executable); commit the feature:
+   stops at libs/core with the hook's output; icons committed; "Retry from step 2" fails again; delete the hook; Retry:
+   finishes.
+8. **Backwards.** Open `work/pointer-lab`; in Terminal add a file in libs/behind and stage it; commit: red "Recording
+   libs/behind would move its pointer backwards", Run disabled; "Leave libs/behind out" removes it.
+9. **Left out.** Only check LoginScreen.kt: plan has android-app only, with "libs/core has 1 commit android-app doesn't
+   record" → Record them too adds `git add -- libs/core`.
+10. **Changed meanwhile.** Open the plan, then stage another file in Terminal, press Run: "Something changed…" and the
+    updated plan.
+11. **Log.** The Command log shows one "Commit across 5 repos" group with every command and its output.
+
+### Next
+Phase 5: fetch / pull / push readiness / ordered push. Start a fresh session with the Phase 5 prompt from `docs/PHASES.md`.
