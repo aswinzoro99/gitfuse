@@ -39,7 +39,7 @@ struct ProjectWindowRoot: View {
 
 /// What the main area shows.
 enum MainMode: String, CaseIterable, Identifiable {
-    case changes, history, branches
+    case changes, history, branches, sequences
 
     var id: String { rawValue }
 
@@ -48,6 +48,7 @@ enum MainMode: String, CaseIterable, Identifiable {
         case .changes: "Changes"
         case .history: "History"
         case .branches: "Branches"
+        case .sequences: "Sequences"
         }
     }
 }
@@ -69,6 +70,7 @@ struct ProjectWindow: View {
                     case .changes: ChangesWorkspace(session: session)
                     case .history: HistoryWorkspace(session: session)
                     case .branches: BranchesWorkspace(session: session)
+                    case .sequences: SequencesWorkspace(session: session)
                     }
                 } else {
                     ProjectDetail(session: session)
@@ -84,14 +86,17 @@ struct ProjectWindow: View {
         .toolbar(removing: .title)
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                HStack(spacing: 10) {
+                // Name over branch, as in the design, so the toolbar keeps room for its buttons on a 13" screen.
+                VStack(alignment: .leading, spacing: 0) {
                     ProjectSwitcherButton(current: session)
                     if !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.callout)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                            .fixedSize()
+                            .truncationMode(.middle)
+                            .frame(maxWidth: 260, alignment: .leading)
+                            .padding(.leading, 6)
                     }
                 }
             }
@@ -100,10 +105,11 @@ struct ProjectWindow: View {
                     ForEach(MainMode.allCases) { mode in Text(mode.title).tag(mode) }
                 }
                 .pickerStyle(.segmented)
-                .help("Changes ⌃⌘1 · History ⌃⌘2 · Branches ⌃⌘3")
+                .help("Changes ⌃⌘1 · History ⌃⌘2 · Branches ⌃⌘3 · Sequences ⌃⌘4")
             }
             ToolbarItemGroup(placement: .automatic) {
                 SyncToolbarButtons(session: session)
+                SequencesToolbarMenu(session: session) { mainMode = $0 }
             }
             if #available(macOS 26.0, *) {
                 // macOS 26 packs items to the leading edge; this pushes the log toggle to the trailing edge.
@@ -127,6 +133,36 @@ struct ProjectWindow: View {
             // GITFUSE_DEBUG_MODE=changes|history|branches picks the main view.
             if let mode = ProcessInfo.processInfo.environment["GITFUSE_DEBUG_MODE"].flatMap(MainMode.init(rawValue:)) { mainMode = mode }
         }
+        .task {
+            // GITFUSE_DEBUG_SEQUENCE=<project>:<sequence name>[:<variable>=<value>][:run] opens a sequence's run sheet
+            // (⌘K-style), and with :run presses Run.
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_QUICK_RUN"] == session.name {
+                // GITFUSE_DEBUG_QUICK_RUN=<project> opens the ⌘K palette.
+                for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                session.showsQuickRun = true
+            }
+            let parts = (ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SEQUENCE"] ?? "").split(separator: ":").map(String.init)
+            guard parts.count >= 2, parts[0] == session.name else { return }
+            for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let sequence = session.sequences.first(where: { $0.name == parts[1] }) else { return }
+            var values: [String: String] = [:]
+            for part in parts.dropFirst(2) where part.contains("=") {
+                let pair = part.split(separator: "=", maxSplits: 1).map(String.init)
+                values[pair[0]] = pair.count > 1 ? pair[1] : ""
+            }
+            session.startSequence(sequence, values: values)
+            if parts.last == "run", let run = session.sequenceRun {
+                try? await Task.sleep(for: .seconds(2))
+                Task {
+                    // Presses Continue / Push at each stop, after a moment for a snapshot.
+                    while run.phase != .finished, run.phase != .stopped {
+                        try? await Task.sleep(for: .seconds(3))
+                        if run.phase == .waiting { run.proceed() }
+                    }
+                }
+                await run.start()
+            }
+        }
         #endif
         .sheet(item: $session.discardRequest) { request in
             DiscardSheet(session: session, request: request) { session.discardRequest = nil }
@@ -141,6 +177,13 @@ struct ProjectWindow: View {
         }
         .sheet(isPresented: $session.showsStash) {
             StashSheet(session: session) { session.showsStash = false }
+        }
+        .sheet(item: $session.sequenceRun) { run in
+            SequenceRunSheet(run: run) { session.sequenceRun = nil }
+                .interactiveDismissDisabled(run.phase == .running || run.phase == .waiting)
+        }
+        .sheet(isPresented: $session.showsQuickRun) {
+            QuickRunPalette(session: session, setMode: { mainMode = $0 }) { session.showsQuickRun = false }
         }
         .sheet(item: $session.actionPlan) { model in
             ActionPlanSheet(model: model) { session.actionPlan = nil }

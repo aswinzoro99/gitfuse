@@ -80,3 +80,14 @@ import Testing
         #expect(await sink.records.filter { $0.action.title == "Start" }.count == 2)
     }
 }
+
+@Suite struct SequenceAskTests {
+    @Test func pushesPullsAndDestructiveStepsAlwaysAsk() {
+        #expect(SequenceStep(title: "", kind: .git(["push", "-u", "origin", "x"])).alwaysAsks)
+        #expect(SequenceStep(title: "", kind: .git(["reset", "--hard", "HEAD~1"])).alwaysAsks)
+        #expect(SequenceStep(title: "", kind: .action(.push)).alwaysAsks)
+        #expect(SequenceStep(title: "", kind: .action(.pullAll)).alwaysAsks)
+        #expect(!SequenceStep(title: "", kind: .git(["switch", "-c", "x"])).alwaysAsks)
+        #expect(!SequenceStep(title: "", kind: .action(.fetchAll)).alwaysAsks)
+    }
+}

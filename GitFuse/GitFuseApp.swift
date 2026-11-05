@@ -90,6 +90,23 @@ private struct AppCommands: Commands {
             }
         }
 
+        CommandMenu("Sequences") {
+            Button("Run Sequence or Action…") { session?.showsQuickRun = true }
+                .keyboardShortcut("k")
+                .disabled(session?.assessment == nil)
+            Button("Edit Sequences") { mainMode = .sequences }
+                .disabled(mainMode == nil)
+            Divider()
+            ForEach(session?.sequences ?? []) { sequence in
+                if let number = sequence.shortcut {
+                    Button(sequence.name) { session?.startSequence(sequence) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(number))), modifiers: [.control, .option])
+                } else {
+                    Button(sequence.name) { session?.startSequence(sequence) }
+                }
+            }
+        }
+
         CommandMenu("Project") {
             Button(commandLogVisible == true ? "Hide Command Log" : "Show Command Log") {
                 commandLogVisible = !(commandLogVisible ?? true)
@@ -116,6 +133,9 @@ private struct AppCommands: Commands {
                 .disabled(mainMode == nil)
             Button("Branches") { mainMode = .branches }
                 .keyboardShortcut("3", modifiers: [.command, .control])
+                .disabled(mainMode == nil)
+            Button("Sequences") { mainMode = .sequences }
+                .keyboardShortcut("4", modifiers: [.command, .control])
                 .disabled(mainMode == nil)
             Divider()
             Button("Fetch All") { if let session { Task { await session.fetchAll() } } }

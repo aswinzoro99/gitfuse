@@ -663,3 +663,57 @@ sheet with a planted Google key, a full push (5 remotes match), and the rejected
 - No external merge tool launch (`git mergetool` is interactive); "Open in Editor" opens the file with its default app.
 - Binary conflicts: only "Open in Editor".
 - Stash list per repo; no "apply the same stash message in every repo" grouping.
+
+## Phase 7 — Sequences + ⌘K quick run ✅ (2026-11-05)
+
+### Built
+- **Core** (`Sequences/Sequences.swift`): `GitSequence` (name, steps, last values, toolbar flag, ⌃⌥ shortcut, scope
+  this project / all projects, last run) and `SequenceStep` (git command / GitFuse action fetch all · pull all · push /
+  pause; targets parent · all repos · chosen repos; order parent-first or children-first; if it fails stop / go on).
+  `SequenceExpander`: tokenizes a typed command like a shell (quotes, backslashes) **without running a shell**, fills
+  `{variables}` and the `{repo}` `{branch}` `{date}` built-ins inside single arguments (so a value can never become
+  extra arguments), validates values for branch names, and expands the dry run per repo in run order.
+  `SequenceStore`: `~/Library/Application Support/GitFuse/sequences/<project>.json` + `all-projects.json`; two examples
+  (Start feature branch, Morning update) are seeded the first time.
+- **Run** (`SequenceRun`): dry run with the values first; Run (⌘↩) goes step by step through the plan engine, every
+  command under one Command log action ("Start feature branch — 7:03 PM"). Pauses wait for Continue / Skip; **pushes,
+  pulls and destructive steps always stop** and show their commands (Pull all / Push actions run the full readiness
+  checks); Stop at any time; a failing step stops the run unless it's set to go on.
+- **UI**: a Sequences tab (⌃⌘4: list, editor saved as you type, "What will run" with preview values), the run sheet
+  (progress bar, per-command status and failure output), a toolbar Sequences menu, a Sequences menu bar menu with
+  ⌃⌥1–9, and the **⌘K palette** (search sequences and actions, inline variable fields, ↩ run, ⌘↩ preview first).
+- The toolbar's branch subtitle now sits under the project name (as in the design), so all toolbar buttons fit at the
+  default width.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Storage | Per project + "All projects" JSON in Application Support; no export/import yet |
+| Variables | Free text like `{name}` + built-ins `{repo}` `{branch}` `{date}`; validated with branch-name rules (no spaces, `..`, `~^:?*[\`, …) |
+| Git steps | Any git subcommand (no allowlist), typed as a command line; stored as an argument list; quoting shown exactly in the preview |
+| Approval | Approving the dry run approves the run; pushes, pulls and destructive steps still stop and ask at their step (the design's "Always asks") |
+| Destructive steps | The dry run needs the "can't be undone" confirmation before Run is enabled |
+| Push in a sequence | The "Push" action = full readiness check; a raw `git push …` step shows its commands and asks |
+| Push… for new branches | Unchanged: Push… publishes a new branch only if it has commits the remote lacks (a raw `push -u` step publishes an empty new branch) |
+| Shortcuts | ⌃⌥1–9, app-only (menu shortcuts, not system-wide) |
+| Record from log / Save last action as sequence | Later |
+| Drag to reorder steps | Move Up / Move Down in each step's ⋯ menu instead (drag later) |
+| Undo snapshot before history-changing steps | Comes with Phase 9's undo snapshots |
+
+### Verified
+- 6 sequence tests (tokenizer, variables + validation, expansion order and built-ins, storage + seeding, a run through
+  the plan engine on fresh fixtures, which steps always ask).
+- On fixtures: ran "Start feature branch" with `{name}=signup-flow`: fetch in 5 repos → `switch -c feature/signup-flow`
+  → pause → push stopped to ask → `push -u origin feature/signup-flow`; the branch reached the bare remote, and all
+  commands are in the Command log under "Start feature branch — 7:03 PM".
+
+### Manual checklist
+1. ⌃⌘4 → pick "Start feature branch" → change step 2 to `switch -c feature/{name}` in more repos via "Runs in".
+2. Type a name in "Preview with {name}" and watch the commands update.
+3. ⌘K → type "start" → enter a name → ⌘↩ (preview) → Run; Continue at the pause; Run at the push.
+4. ⌃⌥2 runs "Morning update" (fetch, then pull with its plan).
+5. Edit a sequence, quit, reopen: it's still there.
+
+### Known issues
+- No per-repo streaming output while a long command runs (output appears when it finishes, as in the other plans).
+- An all-projects sequence that names specific repos skips the ones a project doesn't have (shown as "Skipped").

@@ -69,8 +69,9 @@ It is built for the owner's personal daily use first; monetization and public re
   [--env GITFUSE_DEBUG_SELECT=<project>:<repo path>] [--env GITFUSE_DEBUG_HIDE_LOG=1]
   [--env GITFUSE_DEBUG_SELECT_CHANGE=<project>:<repo>:<file or pointer/<path>> [--env GITFUSE_DEBUG_STAGE_SELECTED=1]]
   [--env GITFUSE_DEBUG_SHOW_DISCARD=<project>] [--env GITFUSE_DEBUG_COMMIT=<project>:<message> [--env GITFUSE_DEBUG_COMMIT_RUN=<branch>]]
-  [--env GITFUSE_DEBUG_SYNC=<project>:pull|push[:run]] [--env GITFUSE_DEBUG_MODE=changes|history|branches]
+  [--env GITFUSE_DEBUG_SYNC=<project>:pull|push[:run]] [--env GITFUSE_DEBUG_MODE=changes|history|branches|sequences]
   [--env GITFUSE_DEBUG_HISTORY_SELECT=<n>] [--env GITFUSE_DEBUG_BRANCH_MERGE=<branch>]
+  [--env GITFUSE_DEBUG_QUICK_RUN=<project>] [--env GITFUSE_DEBUG_SEQUENCE=<project>:<sequence>[:<var>=<value>][:run]]
   build/Build/Products/Debug/GitFuse.app --args -ApplePersistenceIgnoreState YES [-didCompleteFirstLaunch NO]`.
   The app writes PNGs of each window every 1.5 s: `<window>.png`, `<window>-layers.png`, `<window>-sidebar.png` (the
   split view's sidebar is a glass panel, so its hosting views are composited separately) and `<window>-composite.png`

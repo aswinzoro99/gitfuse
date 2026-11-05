@@ -92,6 +92,16 @@ public struct SequenceStep: Codable, Identifiable, Hashable, Sendable {
         self.onFailure = onFailure
     }
 
+    /// Steps that always stop for a confirmation, even inside an approved run: pushes and destructive commands.
+    public var alwaysAsks: Bool {
+        switch kind {
+        case .action(.push), .action(.pullAll): true
+        case .git(let arguments):
+            arguments.first == "push" || CommandClassifier.classify(arguments).isDestructive
+        default: false
+        }
+    }
+
     var texts: [String] {
         switch kind {
         case .git(let arguments): arguments + [title]

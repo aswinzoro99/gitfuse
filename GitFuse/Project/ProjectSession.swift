@@ -41,6 +41,12 @@ final class ProjectSession: Identifiable {
     var actionPlan: ActionPlan?
     /// The Stash sheet is open.
     var showsStash = false
+    /// This project's sequences plus the all-projects ones.
+    var sequences: [GitSequence] = []
+    /// The sequence run sheet, while it's open.
+    var sequenceRun: SequenceRun?
+    /// The ⌘K quick-run palette is open.
+    var showsQuickRun = false
     /// A fetch (manual or scheduled) is running.
     var isFetching = false
     /// Repositories whose last fetch failed, with git's message.
@@ -85,6 +91,7 @@ final class ProjectSession: Identifiable {
     /// Loads the log, then uses the open flow's assessment, or re-checks the folder (a restored window).
     func start(appModel: AppModel) {
         self.appModel = appModel
+        loadSequences()
         activationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
