@@ -74,7 +74,8 @@ public actor GitRunner {
     ) async throws(GitRunnerError) -> CommandResult {
         guard plan.contains(step) else { throw .stepNotInApprovedPlan }
         return await execute(step.gitArguments, in: plan.plan.projectRoot, commandClass: step.classification.commandClass,
-                             action: action, timeout: timeout, extraEnvironment: environment, acceptedExitCodes: [0],
+                             action: action, timeout: timeout,
+                             extraEnvironment: step.environment.merging(environment) { _, new in new }, acceptedExitCodes: [0],
                              onOutput: onOutput)
     }
 

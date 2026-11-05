@@ -15,6 +15,8 @@ public struct ProjectStatusSnapshot: Hashable, Sendable {
     public var lineCounts: [String: [String: NumstatParser.Entry]]
     /// Repository path → how many times its status was read; views reload a shown diff when it changes.
     public var revisions: [String: Int]
+    /// Repository path → the operation in progress (merge, rebase, cherry-pick, revert), from its git directory.
+    public var operations: [String: RepoOperation]
     public var refreshedAt: Date?
     public var isRefreshing: Bool
 
@@ -26,6 +28,7 @@ public struct ProjectStatusSnapshot: Hashable, Sendable {
         lastFetched = [:]
         lineCounts = [:]
         revisions = [:]
+        operations = [:]
         refreshedAt = nil
         isRefreshing = false
     }
@@ -224,6 +227,7 @@ public actor ProjectStatusEngine {
             }
             if let gitDirectory = graph[path]?.gitDirectory {
                 snapshot.lastFetched[path] = Self.fetchDate(gitDirectory: gitDirectory)
+                snapshot.operations[path] = RepoOperation.detect(gitDirectory: gitDirectory)
             }
         }
 

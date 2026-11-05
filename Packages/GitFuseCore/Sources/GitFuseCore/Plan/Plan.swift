@@ -21,13 +21,17 @@ public struct PlanStep: Identifiable, Hashable, Sendable {
     public var arguments: [String]
     public var explanation: String
     public var risk: RiskLevel
+    /// Variables set for this command only, shown inline before it (e.g. `GIT_EDITOR=true` for `rebase --continue`).
+    public var environment: [String: String]
 
-    public init(id: UUID = UUID(), repository: String, arguments: [String], explanation: String, risk: RiskLevel = .safe) {
+    public init(id: UUID = UUID(), repository: String, arguments: [String], explanation: String, risk: RiskLevel = .safe,
+                environment: [String: String] = [:]) {
         self.id = id
         self.repository = repository
         self.arguments = arguments
         self.explanation = explanation
         self.risk = risk
+        self.environment = environment
     }
 
     /// The full argument vector GitRunner executes from the project root: `-C <repository>` plus `arguments`.
@@ -100,7 +104,9 @@ public struct Plan: Identifiable, Sendable {
             for (index, step) in stage.steps.enumerated() {
                 lines.append(ShellQuoting.ScriptLine(
                     directory: projectRoot.path,
-                    command: ShellQuoting.commandLine(executable: displayExecutable, arguments: step.gitArguments),
+                    command: ShellQuoting.commandLine(executable: displayExecutable, arguments: step.gitArguments,
+                                                      environmentPrefix: step.environment.sorted { $0.key < $1.key }
+                                                          .map { (name: $0.key, value: $0.value) }),
                     comment: index == 0 ? "\(stage.repository.isEmpty ? projectRoot.lastPathComponent : stage.repository): \(stage.summary)" : nil
                 ))
             }
