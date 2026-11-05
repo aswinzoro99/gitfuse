@@ -31,6 +31,10 @@ final class ProjectSession: Identifiable {
     var selection: SidebarSelection? = .all
     /// A discard waiting for the owner's confirmation (shown as a sheet).
     var discardRequest: DiscardRequest?
+    /// The text in the commit box ("What did you change?").
+    var commitMessage = ""
+    /// The commit plan sheet, while it's open.
+    var commitFlow: CommitFlow?
 
     @ObservationIgnored private var pending: AppModel.PendingOpen?
     @ObservationIgnored private var engine: ProjectStatusEngine?
@@ -108,6 +112,14 @@ final class ProjectSession: Identifiable {
     /// Re-reads these repositories' status now (after GitFuse changed them), in the background.
     func refresh(repositories: Set<String>) async {
         await engine?.refresh(RefreshRequest(repositories: repositories))
+    }
+
+    /// Re-reads these repositories' status and waits for the result.
+    func refreshAndWait(repositories: Set<String>) async {
+        guard let engine else { return }
+        await engine.refresh(RefreshRequest(repositories: repositories))
+        await engine.waitUntilIdle()
+        apply(await engine.current)
     }
 
     /// Re-reads the submodule tree and every repository's status (⌘R), as a user action.

@@ -68,7 +68,7 @@ It is built for the owner's personal daily use first; monetization and public re
   [--env GITFUSE_DEBUG_OPEN=<path>[:+<path>]] [--env GITFUSE_DEBUG_SHOW_SWITCHER=<project>]
   [--env GITFUSE_DEBUG_SELECT=<project>:<repo path>] [--env GITFUSE_DEBUG_HIDE_LOG=1]
   [--env GITFUSE_DEBUG_SELECT_CHANGE=<project>:<repo>:<file or pointer/<path>> [--env GITFUSE_DEBUG_STAGE_SELECTED=1]]
-  [--env GITFUSE_DEBUG_SHOW_DISCARD=<project>]
+  [--env GITFUSE_DEBUG_SHOW_DISCARD=<project>] [--env GITFUSE_DEBUG_COMMIT=<project>:<message> [--env GITFUSE_DEBUG_COMMIT_RUN=<branch>]]
   build/Build/Products/Debug/GitFuse.app --args -ApplePersistenceIgnoreState YES [-didCompleteFirstLaunch NO]`.
   The app writes PNGs of each window every 1.5 s: `<window>.png`, `<window>-layers.png` and `<window>-sidebar.png`
   (the split view's sidebar is a glass panel, so its hosting views are composited separately; colors and vibrancy in
@@ -76,7 +76,8 @@ It is built for the owner's personal daily use first; monetization and public re
   through cfprefsd and are shared with the owner's copy), so override preferences with `--args -key value` (read-only)
   instead of changing them. **Always pass `-ApplePersistenceIgnoreState YES`**: otherwise macOS restores the owner's
   project tabs into the test copy (and it reads those real repos). Never launch the binary directly without the
-  `--env` isolation. Quit the test copy with `NSRunningApplication.terminate` for its pid (not `kill`). Liquid Glass
+  `--env` isolation. Quit the test copy with `NSRunningApplication.terminate` for its pid (not `kill`); a copy with a sheet
+  open ignores that, so fall back to `forceTerminate` after a few seconds (test copies only). Liquid Glass
   (toolbar items, popover and alert backgrounds) doesn't render in these snapshots.
 - Status timings on any repo (read-only): `GITFUSE_BENCH_REPO=<path> swift test --package-path Packages/GitFuseCore
   --filter StatusPerformance` (`GITFUSE_BENCH_GIT` picks another git).

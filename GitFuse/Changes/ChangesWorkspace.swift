@@ -51,9 +51,31 @@ struct ChangesWorkspace: View {
             let rows = ChangeSections.build(snapshot, rootName: session.name, selection: nil, filter: "").flatMap(\.rows)
             if let (plan, items) = session.discardPlan(for: rows) { session.discardRequest = DiscardRequest(plan: plan, items: items) }
         }
+        .task {
+            // GITFUSE_DEBUG_COMMIT=<project>:<message> types the message and opens the plan. With
+            // GITFUSE_DEBUG_COMMIT_RUN=<branch> it also fixes detached HEADs with that branch name and presses Run.
+            let environment = ProcessInfo.processInfo.environment
+            guard let spec = environment["GITFUSE_DEBUG_COMMIT"], spec.hasPrefix(session.name + ":") else { return }
+            for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            session.commitMessage = String(spec.dropFirst(session.name.count + 1))
+            session.beginCommit()
+            guard let branch = environment["GITFUSE_DEBUG_COMMIT_RUN"], let flow = session.commitFlow else { return }
+            for _ in 0..<50 where flow.phase != .review { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(2))
+            for item in flow.draft?.items ?? [] {
+                if case .detachedHead(let repository, _) = item.kind, item.level == .blocked {
+                    flow.request.detachedFixes[repository] = .createBranch(branch)
+                }
+            }
+            await flow.run()
+        }
         #endif
         .sheet(item: $session.discardRequest) { request in
             DiscardSheet(session: session, request: request) { session.discardRequest = nil }
+        }
+        .sheet(item: $session.commitFlow) { flow in
+            CommitPlanSheet(flow: flow, session: session) { session.commitFlow = nil }
+                .interactiveDismissDisabled(flow.phase == .running)
         }
         .onChange(of: session.status?.refreshedAt) {
             // Drop selected rows that disappeared (committed, discarded, or changed back).

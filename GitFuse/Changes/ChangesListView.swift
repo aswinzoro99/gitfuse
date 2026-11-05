@@ -23,6 +23,8 @@ struct ChangesListView: View {
             } else {
                 list(sections)
             }
+            Divider()
+            CommitBox(session: session)
         }
         .background(Color(nsColor: .controlBackgroundColor))
         .onChange(of: session.selection) { selection = [] }
@@ -299,6 +301,8 @@ private struct ChangeRowView: View {
                     Text(row.id.path).fontWeight(.semibold)
                     Text(movement(report))
                         .font(.callout)
+                        .lineLimit(1)
+                        .fixedSize()
                         .foregroundStyle(report.commitsBehind > 0 ? .red
                             : report.commitsAhead > 0 || report.staged != nil ? .green : .secondary)
                 }
