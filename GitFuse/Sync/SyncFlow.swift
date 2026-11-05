@@ -35,6 +35,8 @@ final class SyncFlow: Identifiable {
 
     @ObservationIgnored private weak var session: ProjectSession?
 
+    @ObservationIgnored private var undoPoint: UndoPoint?
+
     init(session: ProjectSession, kind: Kind) {
         self.session = session
         self.kind = kind
@@ -78,10 +80,11 @@ final class SyncFlow: Identifiable {
         guard let session, let runner = session.appModelRunner, let draft, !draft.isBlocked, !draft.isEmpty,
               let approved = try? draft.plan.approve()
         else { return }
-        let execution = PlanRunController(approved: approved, gitRunner: runner,
-                                          action: ActionContext(ActionInfo(title: draft.plan.title), recorder: session.log))
-        self.execution = execution
+        let action = ActionContext(ActionInfo(title: draft.plan.title), recorder: session.log)
         phase = .running
+        undoPoint = await session.saveUndoPoint(for: draft.plan, action: action)
+        let execution = PlanRunController(approved: approved, gitRunner: runner, action: action)
+        self.execution = execution
         let result = await execution.run()
         await finish(execution, result)
     }
@@ -108,6 +111,11 @@ final class SyncFlow: Identifiable {
             )
         }
         await session.refreshAndWait(repositories: Set(session.graph?.initialized.map(\.path) ?? []))
+        if kind == .push, result.succeeded {
+            session.undoOffer = nil  // "Undo stays available until you push"
+        } else {
+            await session.offerUndo(undoPoint)
+        }
         phase = result.succeeded ? .finished : .stopped
     }
 

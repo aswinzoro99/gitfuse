@@ -64,6 +64,12 @@ struct ChangesWorkspace: View {
             let environment = ProcessInfo.processInfo.environment
             guard let spec = environment["GITFUSE_DEBUG_COMMIT"], spec.hasPrefix(session.name + ":") else { return }
             for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            if environment["GITFUSE_DEBUG_STAGE_SELECTED"] != nil {
+                // Wait for the staging above to show up in status.
+                for _ in 0..<60 where !(session.status?.statuses.values.contains { $0.changes.contains { $0.staging != .none } } ?? false) {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
             session.commitMessage = String(spec.dropFirst(session.name.count + 1))
             session.beginCommit()
             guard let branch = environment["GITFUSE_DEBUG_COMMIT_RUN"], let flow = session.commitFlow else { return }

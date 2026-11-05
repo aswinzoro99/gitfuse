@@ -187,6 +187,7 @@ struct SyncSheet: View {
             case .preparing:
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
             case .review:
+                if flow.kind == .pull, let plan = flow.draft?.plan { UndoPointNote(plan: plan) }
                 Button {
                     if let plan = flow.draft?.plan { Pasteboard.copy(plan.script()) }
                 } label: {

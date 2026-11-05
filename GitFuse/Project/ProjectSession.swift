@@ -47,6 +47,8 @@ final class ProjectSession: Identifiable {
     var sequenceRun: SequenceRun?
     /// The ⌘K quick-run palette is open.
     var showsQuickRun = false
+    /// The latest action that can be undone (the Undo toast).
+    var undoOffer: UndoOffer?
     /// A fetch (manual or scheduled) is running.
     var isFetching = false
     /// Repositories whose last fetch failed, with git's message.

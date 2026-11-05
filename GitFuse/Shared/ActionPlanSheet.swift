@@ -16,11 +16,14 @@ final class ActionPlan: Identifiable {
     private(set) var phase: Phase = .review
     private(set) var execution: PlanRunController?
     var confirmedDestructive = false
+    /// An undo plan (it doesn't save another undo point).
+    var isUndo = false
     /// Called after the plan finished (successfully or not), e.g. to reload a list.
     @ObservationIgnored var onFinish: (@MainActor (PlanRunSummary) -> Void)?
     /// Offered when the plan stops (e.g. "Delete anyway…" after `branch -d` refused).
     @ObservationIgnored var alternative: (title: String, action: @MainActor () -> Void)?
     @ObservationIgnored private weak var session: ProjectSession?
+    @ObservationIgnored private var undoPoint: UndoPoint?
 
     init(plan: Plan, summary: String, notes: [String] = [], session: ProjectSession) {
         self.plan = plan
@@ -33,10 +36,11 @@ final class ActionPlan: Identifiable {
         guard let session, let runner = session.appModelRunner,
               let approved = try? plan.approve(confirmingDestructiveSteps: confirmedDestructive)
         else { return }
-        let execution = PlanRunController(approved: approved, gitRunner: runner,
-                                          action: ActionContext(ActionInfo(title: plan.title), recorder: session.log))
-        self.execution = execution
+        let action = ActionContext(ActionInfo(title: plan.title), recorder: session.log)
         phase = .running
+        undoPoint = isUndo ? nil : await session.saveUndoPoint(for: plan, action: action)
+        let execution = PlanRunController(approved: approved, gitRunner: runner, action: action)
+        self.execution = execution
         let result = await execution.run()
         await finish(result)
     }
@@ -51,6 +55,7 @@ final class ActionPlan: Identifiable {
     private func finish(_ result: PlanRunSummary) async {
         if let session {
             await session.refreshAndWait(repositories: Set(plan.steps.map(\.repository)))
+            await session.offerUndo(undoPoint)
         }
         phase = result.succeeded ? .finished : .stopped
         onFinish?(result)
@@ -143,6 +148,7 @@ struct ActionPlanSheet: View {
                         .foregroundStyle(.red)
                 }
                 Spacer()
+                if !model.isUndo { UndoPointNote(plan: model.plan) }
                 Button {
                     Pasteboard.copy(model.plan.script())
                 } label: {

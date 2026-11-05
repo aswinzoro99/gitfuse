@@ -34,10 +34,12 @@ import Testing
 
         let plan = Plan(title: "Commit across 2 repos", projectRoot: root, steps: [
             PlanStep(repository: "libs/core", arguments: ["commit", "-m", "Session fix"], explanation: ""),
-            PlanStep(repository: "", arguments: ["add", "libs/core"], explanation: ""),
+            PlanStep(repository: "", arguments: ["--literal-pathspecs", "add", "--", "libs/core"], explanation: ""),
             PlanStep(repository: "", arguments: ["commit", "-m", "Record core"], explanation: ""),
         ])
         #expect(UndoPlanner.repositories(changingHeadIn: plan) == ["", "libs/core"])
+        #expect(UndoPlanner.repositories(changingHeadIn: RepoOperation.merge.abortPlan(repository: "", root: root, name: "x")).isEmpty)
+        #expect(UndoPlanner.repositories(changingHeadIn: RepoOperation.rebase.continuePlan(repository: "", root: root, name: "x")).isEmpty)
         let point = try await runWithUndo(plan, root: root, runner: runner, sink: sink)
         #expect(point.movedRepos.count == 2)
         #expect(point.repos.allSatisfy { $0.commitOnly })

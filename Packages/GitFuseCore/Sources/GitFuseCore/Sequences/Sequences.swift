@@ -97,7 +97,7 @@ public struct SequenceStep: Codable, Identifiable, Hashable, Sendable {
         switch kind {
         case .action(.push), .action(.pullAll): true
         case .git(let arguments):
-            arguments.first == "push" || CommandClassifier.classify(arguments).isDestructive
+            CommandClassifier.classify(arguments).subcommand == "push" || CommandClassifier.classify(arguments).isDestructive
         default: false
         }
     }

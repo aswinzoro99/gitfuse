@@ -66,12 +66,21 @@ struct ProjectWindow: View {
         } detail: {
             DrawerSplit(isOpen: showsCommandLog) {
                 if case .ready = session.state {
-                    switch mainMode {
-                    case .changes: ChangesWorkspace(session: session)
-                    case .history: HistoryWorkspace(session: session)
-                    case .branches: BranchesWorkspace(session: session)
-                    case .sequences: SequencesWorkspace(session: session)
+                    Group {
+                        switch mainMode {
+                        case .changes: ChangesWorkspace(session: session)
+                        case .history: HistoryWorkspace(session: session)
+                        case .branches: BranchesWorkspace(session: session)
+                        case .sequences: SequencesWorkspace(session: session)
+                        }
                     }
+                    .overlay(alignment: .bottom) {
+                        if let offer = session.undoOffer {
+                            UndoToast(offer: offer, session: session)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
+                    .animation(.snappy, value: session.undoOffer?.id)
                 } else {
                     ProjectDetail(session: session)
                 }
@@ -136,6 +145,22 @@ struct ProjectWindow: View {
         .task {
             // GITFUSE_DEBUG_SEQUENCE=<project>:<sequence name>[:<variable>=<value>][:run] opens a sequence's run sheet
             // (⌘K-style), and with :run presses Run.
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_UNDO"] == session.name {
+                // GITFUSE_DEBUG_UNDO=<project>: once the Undo toast appears, press Undo and run its plan.
+                Task {
+                    for _ in 0..<600 where session.undoOffer == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(3))
+                    session.commitFlow = nil
+                    try? await Task.sleep(for: .seconds(1))
+                    session.beginUndo()
+                    for _ in 0..<50 where session.actionPlan == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(2))
+                    if let plan = session.actionPlan {
+                        plan.confirmedDestructive = plan.plan.hasDestructiveSteps
+                        await plan.run()
+                    }
+                }
+            }
             if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_QUICK_RUN"] == session.name {
                 // GITFUSE_DEBUG_QUICK_RUN=<project> opens the ⌘K palette.
                 for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }

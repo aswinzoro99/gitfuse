@@ -49,10 +49,18 @@ public enum UndoPlanner {
     /// Repositories whose HEAD the plan moves, parents first.
     public static func repositories(changingHeadIn plan: Plan) -> [String] {
         var result: [String] = []
-        for step in plan.steps where headMovers.contains(step.arguments.first ?? "") && !result.contains(step.repository) {
+        // Continuing or aborting an operation that's already in progress isn't a new change to undo.
+        let inProgress: Set<String> = ["--continue", "--abort", "--skip", "--quit"]
+        for step in plan.steps where headMovers.contains(subcommand(step)) && !result.contains(step.repository)
+            && inProgress.isDisjoint(with: step.arguments) {
             result.append(step.repository)
         }
         return result.sorted { depth($0) != depth($1) ? depth($0) < depth($1) : $0 < $1 }
+    }
+
+    /// The git subcommand, past global options like `--literal-pathspecs`.
+    static func subcommand(_ step: PlanStep) -> String {
+        CommandClassifier.classify(step.arguments).subcommand ?? step.arguments.first ?? ""
     }
 
     static func depth(_ path: String) -> Int { path.isEmpty ? 0 : path.split(separator: "/").count }
@@ -78,7 +86,7 @@ public enum UndoPlanner {
                 .flatMap { $0.succeeded ? String(decoding: $0.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) : nil }
             let branches = (await reader.text(repository, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]))?
                 .split(separator: "\n").map(String.init) ?? []
-            let subcommands = Set(plan.steps.filter { $0.repository == repository }.compactMap(\.arguments.first))
+            let subcommands = Set(plan.steps.filter { $0.repository == repository }.map(subcommand))
             repos.append(UndoPoint.Repo(repository: repository, parent: graph[repository]?.parentPath, before: head, beforeBranch: branch.flatMap { $0.isEmpty ? nil : $0 },
                                         branchesBefore: branches, after: nil, afterBranch: nil, afterWasOnRemote: false,
                                         commitOnly: subcommands.isSubset(of: commitCompanions)))

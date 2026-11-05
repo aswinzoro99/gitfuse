@@ -186,6 +186,7 @@ struct CommitPlanSheet: View {
             case .preparing:
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
             case .review:
+                if let plan = flow.displayPlan { UndoPointNote(plan: plan, rootName: session.name) }
                 Button {
                     if let plan = flow.displayPlan { Pasteboard.copy(plan.script()) }
                 } label: {

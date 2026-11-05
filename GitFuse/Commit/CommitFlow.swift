@@ -34,6 +34,8 @@ final class CommitFlow: Identifiable {
     private(set) var reviewedPointers: [String: PointerReport] = [:]
 
     @ObservationIgnored private weak var session: ProjectSession?
+
+    @ObservationIgnored private var undoPoint: UndoPoint?
     @ObservationIgnored private var facts: [String: RepoCommitFacts] = [:]
 
     init(session: ProjectSession, message: String) {
@@ -91,8 +93,10 @@ final class CommitFlow: Identifiable {
         draft = fresh
         runningPlan = fresh.plan
         reviewedPointers = snapshot.pointers
-        let execution = PlanRunController(approved: approved, gitRunner: runner,
-                                          action: ActionContext(ActionInfo(title: fresh.plan.title), recorder: session.log))
+        let action = ActionContext(ActionInfo(title: fresh.plan.title), recorder: session.log)
+        phase = .running
+        undoPoint = await session.saveUndoPoint(for: fresh.plan, action: action)
+        let execution = PlanRunController(approved: approved, gitRunner: runner, action: action)
         self.execution = execution
         await finish(execution, await runWithPhase { await execution.run() })
     }
@@ -120,6 +124,7 @@ final class CommitFlow: Identifiable {
                 session.status?.statuses[path]?.headCommit.map { (path, String($0.prefix(7))) }
             })
             if result.succeeded { session.commitMessage = "" }
+            await session.offerUndo(undoPoint)
         }
         phase = result.succeeded ? .finished : .stopped
     }
