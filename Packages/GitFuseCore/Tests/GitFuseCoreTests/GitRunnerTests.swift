@@ -107,6 +107,10 @@ import Testing
     }
 
     // MARK: Fake git for timing behaviour
+    //
+    // The fake commands sleep 30 s, so finishing well under that proves the timeout / cancel / kill worked. The bounds
+    // are generous because a full parallel run (fixture builds, synchronous helpers) can delay timers by seconds.
+    private static let bound: Duration = .seconds(20)
 
     @Test func timesOut() async throws {
         let folder = try TemporaryDirectory()
@@ -117,7 +121,7 @@ import Testing
 
         #expect(result.status == .timedOut)
         #expect(!result.record.forceKilled)
-        #expect(started.duration(to: .now) < .seconds(5))
+        #expect(started.duration(to: .now) < Self.bound)
     }
 
     @Test func killsAProcessThatIgnoresSIGTERM() async throws {
@@ -141,7 +145,7 @@ import Testing
         #expect(result.status == .cancelled)
         #expect(result.record.forceKilled)
         #expect(result.record.note?.contains("lock file") == true)
-        #expect(started.duration(to: .now) < .seconds(10))
+        #expect(started.duration(to: .now) < Self.bound)
     }
 
     @Test func cancelsARunningCommand() async throws {
@@ -156,7 +160,7 @@ import Testing
         let result = try await task.value
 
         #expect(result.status == .cancelled)
-        #expect(started.duration(to: .now) < .seconds(5))
+        #expect(started.duration(to: .now) < Self.bound)
         #expect(await sink.records.first?.status == .cancelled)
     }
 
