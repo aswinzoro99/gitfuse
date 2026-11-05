@@ -64,7 +64,7 @@ final class SequenceRun: Identifiable {
     private func expand() {
         guard let session, let graph = session.graph else { return }
         let branches = (session.status?.statuses ?? [:]).compactMapValues(\.branch)
-        expanded = SequenceExpander.expand(sequence, graph: graph, branches: branches, values: values)
+        expanded = SequenceExpander.expand(sequence, graph: graph, branches: branches, values: values, settings: session.settings)
     }
 
     // MARK: Running
@@ -121,8 +121,8 @@ final class SequenceRun: Identifiable {
             await session.refreshAndWait(repositories: Set(session.graph?.initialized.map(\.path) ?? []))
             guard let snapshot = session.status else { return .failure("No status") }
             let draft = isPush
-                ? await PushPlanner.draft(snapshot, runner: runner, action: context, rootName: session.name)
-                : await PullPlanner.draft(snapshot, runner: runner, action: context, rootName: session.name)
+                ? await PushPlanner.draft(snapshot, runner: runner, action: context, rootName: session.name, settings: session.settings)
+                : await PullPlanner.draft(snapshot, runner: runner, action: context, rootName: session.name, settings: session.settings)
             if draft.isEmpty { return .success }
             if draft.isBlocked {
                 return .failure(draft.checks.filter { $0.level == .blocked }.map(\.title).joined(separator: "; "))

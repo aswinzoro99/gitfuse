@@ -40,7 +40,9 @@ final class CommitFlow: Identifiable {
 
     init(session: ProjectSession, message: String) {
         self.session = session
-        request = CommitRequest(message: message)
+        // Submodules left alone in Project settings start out left out of the commit (the owner can still add them).
+        request = CommitRequest(message: message,
+                                excluded: Set(session.graph?.initialized.map(\.path).filter { session.settings.isLeftAlone($0) } ?? []))
     }
 
     var displayPlan: Plan? { runningPlan ?? draft?.plan }

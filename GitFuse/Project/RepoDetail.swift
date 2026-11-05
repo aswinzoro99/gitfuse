@@ -155,6 +155,10 @@ private struct ProjectOverviewView: View {
             if snapshot.health.headline.level != .ok {
                 Text("Select a file on the left to see its diff, or a repository in the sidebar for its details.")
             }
+            Button("Project Settings…") { session.showsProjectSettings = true }
+                .buttonStyle(.link)
+                .font(.caption)
+                .padding(.top, 4)
         }
         .font(.caption)
         .foregroundStyle(.secondary)

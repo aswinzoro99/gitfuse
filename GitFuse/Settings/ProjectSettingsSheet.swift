@@ -1,0 +1,88 @@
+import AppKit
+import GitFuseCore
+import SwiftUI
+
+/// Board 9b: settings that only affect this project. Saved as you change them.
+struct ProjectSettingsSheet: View {
+    @Bindable var session: ProjectSession
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Project Settings").font(.title3.weight(.semibold))
+                Text("Only affects \(session.name)").foregroundStyle(.secondary)
+            }
+            GroupBox {
+                HStack {
+                    Text(session.root.path).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    Spacer()
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([session.root]) }
+                }
+                .padding(4)
+            } label: {
+                Text("Location")
+            }
+            GroupBox {
+                VStack(alignment: .leading, spacing: 6) {
+                    let submodules = session.graph?.depthFirst.filter { !$0.isRoot } ?? []
+                    if submodules.isEmpty {
+                        Text("No submodules.").foregroundStyle(.secondary)
+                    }
+                    ForEach(submodules, id: \.path) { node in
+                        let parentLeftOut = node.parentPath.map { session.settings.isLeftAlone($0) } ?? false
+                        Toggle(isOn: included(node.path)) {
+                            HStack {
+                                Text(node.path).font(.callout.monospaced())
+                                if !node.isInitialized { Text("not initialized").font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                        .toggleStyle(.checkbox)
+                        .disabled(parentLeftOut)
+                        .padding(.leading, CGFloat(max(node.depth - 1, 0)) * 16)
+                    }
+                    Text("Unchecked submodules are still shown, but GitFuse never fetches, pulls, commits, records or pushes them (and the submodules inside them). A sequence step that names one explicitly still runs there.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Text("Submodules GitFuse works on")
+            }
+            GroupBox {
+                Form {
+                    Picker("Auto-fetch", selection: $session.settings.autoFetchMinutes) {
+                        Text("Like the app (Settings)").tag(Int?.none)
+                        Text("Off for this project").tag(Int?.some(0))
+                        ForEach([5, 15, 30, 60], id: \.self) { Text("Every \($0) minutes").tag(Int?.some($0)) }
+                    }
+                    Picker("Warn before pushing files over", selection: $session.settings.largeFileWarningMB) {
+                        Text("5 MB (default)").tag(Int?.none)
+                        ForEach([1, 10, 25, 50], id: \.self) { Text("\($0) MB").tag(Int?.some($0)) }
+                    }
+                    Text("Files over 100 MB always block a push: most remotes reject them.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(4)
+            } label: {
+                Text("Sync")
+            }
+            HStack {
+                Text("Saved in ~/Library/Application Support/GitFuse/projects/. GitFuse never writes settings into your repo.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Done", action: close).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
+    }
+
+    private func included(_ path: String) -> Binding<Bool> {
+        Binding {
+            !session.settings.isLeftAlone(path)
+        } set: { include in
+            if include { session.settings.leftAlone.remove(path) } else { session.settings.leftAlone.insert(path) }
+        }
+    }
+}

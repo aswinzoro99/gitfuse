@@ -100,6 +100,12 @@ private struct RepoRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
+                if session.settings.isLeftAlone(node.path) {
+                    Image(systemName: "pause.circle")
+                        .foregroundStyle(.secondary)
+                        .help("Left alone in Project Settings: GitFuse shows it but never fetches, pulls, commits or pushes it.")
+                        .accessibilityLabel("Left alone")
+                }
                 if let status, status.changedPaths > 0 {
                     CountBadge(count: status.changedPaths, tint: status.conflicted > 0 ? .red : .secondary)
                         .help(changesHelp(status))

@@ -61,8 +61,9 @@ final class SyncFlow: Identifiable {
         guard let snapshot = session.status else { return }
         let action = ActionContext(.background(kind == .pull ? "Plan the pull" : "Check before pushing"), recorder: session.log)
         draft = kind == .pull
-            ? await PullPlanner.draft(snapshot, runner: runner, action: action, rootName: session.name)
-            : await PushPlanner.draft(snapshot, runner: runner, action: action, rootName: session.name, notSecrets: notSecrets)
+            ? await PullPlanner.draft(snapshot, runner: runner, action: action, rootName: session.name, settings: session.settings)
+            : await PushPlanner.draft(snapshot, runner: runner, action: action, rootName: session.name, notSecrets: notSecrets,
+                                      settings: session.settings)
         checkedAt = .now
         phase = .review
     }
@@ -163,7 +164,7 @@ extension ProjectSession {
         guard let runner = appModelRunner, let graph, !isFetching else { return }
         isFetching = true
         defer { isFetching = false }
-        let failures = await Fetcher.fetchAll(graph.initialized.map(\.path), root: root, runner: runner,
+        let failures = await Fetcher.fetchAll(graph.initialized.map(\.path).filter { !settings.isLeftAlone($0) }, root: root, runner: runner,
                                               action: ActionContext(ActionInfo(title: title), recorder: log))
         fetchFailures = failures
         lastFetchAttempt = .now

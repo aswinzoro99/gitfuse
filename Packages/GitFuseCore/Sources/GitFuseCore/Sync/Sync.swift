@@ -160,8 +160,9 @@ public enum Fetcher {
 /// `switch --detach <commit>` when detached. A repository with local commits the target doesn't have is left alone
 /// (and said so); git itself refuses if a move would overwrite local changes.
 public enum PullPlanner {
+    /// - Parameter settings: Submodules left alone in Project settings aren't pulled or moved.
     public static func draft(_ snapshot: ProjectStatusSnapshot, runner: GitRunner, action: ActionContext,
-                             rootName: String) async -> SyncDraft {
+                             rootName: String, settings: ProjectSettings = ProjectSettings()) async -> SyncDraft {
         let graph = snapshot.graph
         let reader = GitReader(runner: runner, root: graph.root, action: action)
         let name = { (path: String) in path.isEmpty ? rootName : path }
@@ -171,6 +172,7 @@ public enum PullPlanner {
         var targets: [String: String] = [:]
 
         for node in graph.depthFirst {
+            if settings.isLeftAlone(node.path) { continue }
             guard node.isInitialized else {
                 checks.append(SyncCheck(kind: .notInitialized(repository: node.path), level: .warning,
                                         title: "\(node.path) isn't initialized",
@@ -293,8 +295,10 @@ public enum PushPlanner {
     }
 
     /// - Parameter notSecrets: Findings the owner marked "not a secret" (repository + path + line).
+    /// - Parameter settings: Submodules left alone aren't pushed; the large-file warning limit.
     public static func draft(_ snapshot: ProjectStatusSnapshot, runner: GitRunner, action: ActionContext, rootName: String,
-                             notSecrets: Set<SyncCheck.Kind> = []) async -> SyncDraft {
+                             notSecrets: Set<SyncCheck.Kind> = [], settings: ProjectSettings = ProjectSettings()) async -> SyncDraft {
+        let warnSize = settings.largeFileWarningBytes
         let graph = snapshot.graph
         let reader = GitReader(runner: runner, root: graph.root, action: action)
         let name = { (path: String) in path.isEmpty ? rootName : path }
@@ -303,7 +307,7 @@ public enum PushPlanner {
         var pushes: [(node: RepoNode, target: BranchTarget, branch: String)] = []
 
         // 1. Which repositories have something to push.
-        for node in graph.initialized {
+        for node in graph.initialized where !settings.isLeftAlone(node.path) {
             guard let status = snapshot.statuses[node.path], status.headCommit != nil else { continue }
             guard let branch = status.branch else {
                 // Detached: only a problem if its parent records a commit that isn't on the remote.

@@ -355,7 +355,8 @@ private struct WhatWillRun: View {
     var body: some View {
         let expanded = session.graph.map {
             SequenceExpander.expand(sequence, graph: $0, branches: (session.status?.statuses ?? [:]).compactMapValues(\.branch),
-                                    values: Dictionary(uniqueKeysWithValues: sequence.variables.map { ($0, values[$0].flatMap { $0.isEmpty ? nil : $0 } ?? "{\($0)}") }))
+                                    values: Dictionary(uniqueKeysWithValues: sequence.variables.map { ($0, values[$0].flatMap { $0.isEmpty ? nil : $0 } ?? "{\($0)}") }),
+                                    settings: session.settings)
         } ?? []
         VStack(alignment: .leading, spacing: 10) {
             Text("What will run").font(.headline)

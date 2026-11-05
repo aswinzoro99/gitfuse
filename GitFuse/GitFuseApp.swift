@@ -162,6 +162,9 @@ private struct AppCommands: Commands {
                 if let session { Pasteboard.copy(session.root.path) }
             }
             .disabled(session == nil)
+            Button("Project Settings…") { session?.showsProjectSettings = true }
+                .keyboardShortcut(";")
+                .disabled(session?.assessment == nil)
             Button("Refresh Status") { session?.refreshAll() }
                 .keyboardShortcut("r")
                 .disabled(session?.assessment == nil)

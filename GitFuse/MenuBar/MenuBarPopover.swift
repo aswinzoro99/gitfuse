@@ -290,8 +290,8 @@ private struct ProjectSummary: View {
 
     private var fetchText: String {
         let fetched = session.lastFetchAttempt.map { "Fetched \(Format.clock($0))" } ?? "Not fetched yet"
-        guard UserDefaults.standard.bool(forKey: PreferenceKey.autoFetchEnabled) else { return fetched + " · auto-fetch off" }
-        return fetched + (ProcessInfo.processInfo.isLowPowerModeEnabled ? " · auto-fetch paused (Low Power Mode)" : " · auto-fetch every \(max(UserDefaults.standard.integer(forKey: PreferenceKey.autoFetchMinutes), 5)) min")
+        guard let interval = session.autoFetchInterval else { return fetched + " · auto-fetch off" }
+        return fetched + (ProcessInfo.processInfo.isLowPowerModeEnabled ? " · auto-fetch paused (Low Power Mode)" : " · auto-fetch every \(interval) min")
     }
 }
 

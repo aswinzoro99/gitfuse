@@ -214,12 +214,13 @@ public enum SequenceExpander {
     }
 
     /// The dry run: every step with its exact commands per repo, in run order.
+    /// "All repos" skips submodules left alone in Project settings; repos a step names explicitly still run.
     public static func expand(_ sequence: GitSequence, graph: RepoGraph, branches: [String: String], values: [String: String],
-                              date: Date = .now) -> [ExpandedStep] {
+                              date: Date = .now, settings: ProjectSettings = ProjectSettings()) -> [ExpandedStep] {
         sequence.steps.map { step in
             let wanted: [String] = switch step.targets {
             case .root: [""]
-            case .all: graph.initialized.map(\.path)
+            case .all: graph.initialized.map(\.path).filter { !settings.isLeftAlone($0) }
             case .repos(let paths): paths
             }
             let present = wanted.filter { graph[$0]?.isInitialized == true }

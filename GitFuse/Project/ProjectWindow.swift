@@ -161,6 +161,11 @@ struct ProjectWindow: View {
                     }
                 }
             }
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_PROJECT_SETTINGS"] == session.name {
+                // GITFUSE_DEBUG_PROJECT_SETTINGS=<project> opens Project Settings (view only).
+                for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                session.showsProjectSettings = true
+            }
             if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_QUICK_RUN"] == session.name {
                 // GITFUSE_DEBUG_QUICK_RUN=<project> opens the ⌘K palette.
                 for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
@@ -199,6 +204,9 @@ struct ProjectWindow: View {
         .sheet(item: $session.syncFlow) { flow in
             SyncSheet(flow: flow, session: session) { session.syncFlow = nil }
                 .interactiveDismissDisabled(flow.phase == .running)
+        }
+        .sheet(isPresented: $session.showsProjectSettings) {
+            ProjectSettingsSheet(session: session) { session.showsProjectSettings = false }
         }
         .sheet(isPresented: $session.showsStash) {
             StashSheet(session: session) { session.showsStash = false }

@@ -49,6 +49,28 @@ final class ProjectSession: Identifiable {
     var showsQuickRun = false
     /// The latest action that can be undone (the Undo toast).
     var undoOffer: UndoOffer?
+    /// Project settings (board 9b), saved in Application Support whenever they change.
+    var settings = ProjectSettings() {
+        didSet { if settings != oldValue { try? ProjectSettingsStore(paths: paths).save(settings, for: id) } }
+    }
+    /// The Project Settings sheet is open.
+    var showsProjectSettings = false
+
+    /// Minutes between auto-fetches for this project, or nil when auto-fetch is off for it.
+    var autoFetchInterval: Int? {
+        switch settings.autoFetchMinutes {
+        case 0?: return nil
+        case let minutes?: return minutes
+        case nil:
+            guard UserDefaults.standard.bool(forKey: PreferenceKey.autoFetchEnabled) else { return nil }
+            return max(UserDefaults.standard.integer(forKey: PreferenceKey.autoFetchMinutes), 5)
+        }
+    }
+
+    /// Repositories GitFuse acts on: initialized and not left alone in Project settings.
+    var activeRepositories: [String] {
+        graph?.initialized.map(\.path).filter { !settings.isLeftAlone($0) } ?? []
+    }
     /// A fetch (manual or scheduled) is running.
     var isFetching = false
     /// Repositories whose last fetch failed, with git's message.
@@ -93,6 +115,7 @@ final class ProjectSession: Identifiable {
     /// Loads the log, then uses the open flow's assessment, or re-checks the folder (a restored window).
     func start(appModel: AppModel) {
         self.appModel = appModel
+        settings = ProjectSettingsStore(paths: paths).load(id)
         loadSequences()
         activationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
@@ -201,10 +224,10 @@ final class ProjectSession: Identifiable {
         // `autoFetchMinutes` (15 by default).
         tasks.append(Task { [weak self] in
             while !Task.isCancelled {
-                let minutes = max(UserDefaults.standard.integer(forKey: PreferenceKey.autoFetchMinutes), 5)
-                try? await Task.sleep(for: .seconds(minutes * 60))
+                let interval = self?.autoFetchInterval
+                try? await Task.sleep(for: .seconds((interval ?? 5) * 60))
                 guard !Task.isCancelled, let self else { return }
-                if UserDefaults.standard.bool(forKey: PreferenceKey.autoFetchEnabled), !ProcessInfo.processInfo.isLowPowerModeEnabled,
+                if let interval = self.autoFetchInterval, interval > 0, !ProcessInfo.processInfo.isLowPowerModeEnabled,
                    self.syncFlow == nil, self.commitFlow == nil, self.sequenceRun == nil {
                     await self.fetchAll(title: "Auto-fetch")
                 }
