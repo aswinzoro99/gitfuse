@@ -13,8 +13,13 @@ struct ChangeDetailView: View {
         if rows.count == 1, let row = rows.first {
             switch row.kind {
             case .file(let change):
-                FileDiffView(session: session, row: row, change: change)
-                    .id(row.id)
+                if change.isConflicted {
+                    ConflictEditorView(session: session, repository: row.id.repository, change: change)
+                        .id(row.id)
+                } else {
+                    FileDiffView(session: session, row: row, change: change)
+                        .id(row.id)
+                }
             case .pointer(let submodule, let report):
                 PointerChangeView(session: session, row: row, submodule: submodule, report: report)
             }

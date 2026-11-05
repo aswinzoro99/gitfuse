@@ -39,6 +39,8 @@ final class ProjectSession: Identifiable {
     var syncFlow: SyncFlow?
     /// A single action's plan card (branch actions, stash, conflicts, sequences, undo), while it's open.
     var actionPlan: ActionPlan?
+    /// The Stash sheet is open.
+    var showsStash = false
     /// A fetch (manual or scheduled) is running.
     var isFetching = false
     /// Repositories whose last fetch failed, with git's message.

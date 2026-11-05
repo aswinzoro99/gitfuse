@@ -632,3 +632,34 @@ sheet with a planted Google key, a full push (5 remotes match), and the rejected
 ### Known issues
 - Drag-and-drop, two-click and context menus aren't automated (checklist); plans and predictions are tested.
 - No branch rename; no remote branch deletion; no tags UI.
+
+## Phase 6b — Stash and conflicts ✅ (2026-11-05)
+
+### Built
+- **Core** (`Conflicts/StashAndConflicts.swift`): `RepoOperation` (merge / rebase / cherry-pick / revert in progress, from
+  the git directory's marker files; the status engine reports it per repo) with **continue** plans (`commit --no-edit`;
+  `GIT_EDITOR=true git rebase|cherry-pick|revert --continue`) and **abort** plans (destructive); `Stasher` (list via
+  `stash list -z --format=`, stash push with a shared message across repos, apply / pop / drop); `ConflictFile` (parses
+  conflict markers incl. diff3 bases and CRLF files, resolves each block as yours / theirs / both). Plan steps can now
+  carry per-command environment variables (shown inline in the plan, script and log).
+- **App**: an **operation banner** above the changes list ("A merge is in progress in libs/core · 2 files have
+  conflicts", Abort… / Continue… once resolved); the **conflict editor** for conflicted files (each conflict with
+  Yours / Theirs side by side, a Yours | Theirs | Both choice, Open in Editor, Mark Resolved = write the file + `git add`);
+  the **Stash sheet** (⌥⌘S or the tray button in the changes header): stash selected dirty repos with one message
+  (new files included by default), and Apply / Pop / Drop… for every repo's stashes.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Stash across repos | One "stash" action for any selection of dirty repos, same message, each repo its own stash |
+| Untracked files | Included by default (`--include-untracked`), switchable |
+| Apply / Pop | Without `--index` (more robust); staged state isn't restored separately |
+| Drop / Abort | Destructive: need the explicit confirmation |
+| Conflict editor | Two-way with markers (yours / theirs / both per block); diff3 bases are parsed but not shown; anything finer → Open in Editor |
+| Continue | Keeps git's prepared message (no editor) |
+| Writing the file | The editor writes the resolved file directly (not a git command); the `git add` that marks it resolved is logged |
+
+### Known issues
+- No external merge tool launch (`git mergetool` is interactive); "Open in Editor" opens the file with its default app.
+- Binary conflicts: only "Open in Editor".
+- Stash list per repo; no "apply the same stash message in every repo" grouping.

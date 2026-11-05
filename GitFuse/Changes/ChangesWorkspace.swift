@@ -14,6 +14,13 @@ struct ChangesWorkspace: View {
     private let minimumDetail = 360.0
 
     var body: some View {
+        VStack(spacing: 0) {
+            OperationBanner(session: session)
+            split
+        }
+    }
+
+    private var split: some View {
         GeometryReader { geometry in
             let maximum = max(minimumList, geometry.size.width - minimumDetail)
             let width = min(max(listWidth, minimumList), maximum)

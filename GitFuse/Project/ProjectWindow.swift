@@ -139,6 +139,9 @@ struct ProjectWindow: View {
             SyncSheet(flow: flow, session: session) { session.syncFlow = nil }
                 .interactiveDismissDisabled(flow.phase == .running)
         }
+        .sheet(isPresented: $session.showsStash) {
+            StashSheet(session: session) { session.showsStash = false }
+        }
         .sheet(item: $session.actionPlan) { model in
             ActionPlanSheet(model: model) { session.actionPlan = nil }
                 .interactiveDismissDisabled(model.phase == .running)

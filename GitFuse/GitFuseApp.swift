@@ -127,6 +127,9 @@ private struct AppCommands: Commands {
             Button("Push…") { session?.beginSync(.push) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
                 .disabled(session?.assessment == nil)
+            Button("Stash…") { session?.showsStash = true }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(session?.assessment == nil)
             Divider()
             ForEach(Array(model.orderedSessions.prefix(9).enumerated()), id: \.element.id) { index, project in
                 Button(project.name) { model.router.focus(project.id) }

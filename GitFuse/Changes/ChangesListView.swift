@@ -49,6 +49,14 @@ struct ChangesListView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
+                Button {
+                    session.showsStash = true
+                } label: {
+                    Image(systemName: "tray.and.arrow.down")
+                }
+                .buttonStyle(.borderless)
+                .help("Stash changes, or bring a stash back (⌥⌘S)")
+                .accessibilityLabel("Stash")
                 if !sections.isEmpty {
                     Button(collapsed.isEmpty ? "Collapse all" : "Expand all") {
                         collapsed = collapsed.isEmpty ? Set(sections.map(\.id)) : []
