@@ -85,9 +85,20 @@ struct ProjectWindow: View {
                     ProjectDetail(session: session)
                 }
             } drawer: {
-                CommandLogPanel(model: session.logModel) { showsCommandLog = false }
+                switch session.drawerTab {
+                case .commandLog:
+                    CommandLogPanel(model: session.logModel, drawerTab: $session.drawerTab) { showsCommandLog = false }
+                case .terminal:
+                    TerminalPanel(session: session, drawerTab: $session.drawerTab) { showsCommandLog = false }
+                }
             } collapsedBar: {
-                CommandLogCollapsedBar(model: session.logModel) { showsCommandLog = true }
+                CommandLogCollapsedBar(model: session.logModel, openTerminal: {
+                    session.drawerTab = .terminal
+                    showsCommandLog = true
+                }) {
+                    session.drawerTab = .commandLog
+                    showsCommandLog = true
+                }
             }
         }
         .frame(minWidth: 820, minHeight: 500)
@@ -95,19 +106,25 @@ struct ProjectWindow: View {
         .toolbar(removing: .title)
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                // Name over branch, as in the design, so the toolbar keeps room for its buttons on a 13" screen.
-                VStack(alignment: .leading, spacing: 0) {
+                // One line: a toolbar item is a single-height capsule on macOS 26+, so a second line gets clipped.
+                // Just the branch here (kept short so the buttons fit on a 13" screen); the submodule summary is
+                // in the tooltip and the sidebar.
+                HStack(spacing: 8) {
                     ProjectSwitcherButton(current: session)
-                    if !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.caption)
+                        .fixedSize()
+                        .layoutPriority(1)
+                    if let head = session.head {
+                        // Fixed size, shortened by hand: a flexible-width text got squeezed and clipped by the
+                        // capsule's trailing edge.
+                        Text(Self.toolbarBranch(head.label))
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                            .truncationMode(.middle)
-                            .frame(maxWidth: 260, alignment: .leading)
-                            .padding(.leading, 6)
+                            .fixedSize()
+                            .help(subtitle)
                     }
                 }
+                .padding(.trailing, 6)
             }
             ToolbarItem(placement: .automatic) {
                 Picker("View", selection: $mainMode) {
@@ -139,6 +156,39 @@ struct ProjectWindow: View {
         #if DEBUG
         .onAppear {
             if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_HIDE_LOG"] != nil { showsCommandLog = false }
+            // GITFUSE_DEBUG_TERMINAL=<command>: shows the Terminal tab and runs the command in its shell (Return included).
+            if let command = ProcessInfo.processInfo.environment["GITFUSE_DEBUG_TERMINAL"] {
+                session.drawerTab = .terminal
+                showsCommandLog = true
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    session.terminals.selected?.type(command + "\r")
+                    // With GITFUSE_SNAPSHOT_DIR: write the terminal's geometry next to the snapshots.
+                    try? await Task.sleep(for: .seconds(1))
+                    if let folder = ProcessInfo.processInfo.environment["GITFUSE_SNAPSHOT_DIR"], let view = session.terminals.selected?.view {
+                        let terminal = view.getTerminal()
+                        var chain: [String] = []
+                        var current: NSView? = view
+                        while let node = current {
+                            chain.append("\(type(of: node)) frame=\(node.frame) hidden=\(node.isHidden) alpha=\(node.alphaValue) layer=\(node.layer.map { "op=\($0.opacity) hidden=\($0.isHidden)" } ?? "-")")
+                            current = node.superview
+                        }
+                        let text = "visibleRect=\(view.visibleRect) hiddenAncestor=\(view.isHiddenOrHasHiddenAncestor) containers=\(TerminalDebug.containersMade)\n"
+                            + chain.joined(separator: "\n") + "\n"
+                            + "frame=\(view.frame) superview=\(view.superview.map { "\($0.frame)" } ?? "nil") "
+                            + "window=\(view.window != nil) cols=\(terminal.cols) rows=\(terminal.rows)\n"
+                            + (0..<terminal.rows).compactMap { terminal.getLine(row: $0)?.translateToString(trimRight: true) }
+                                .joined(separator: "\n")
+                        try? text.write(toFile: folder + "/terminal-debug.txt", atomically: true, encoding: .utf8)
+                        // Rendered from two levels up (the panel's host), as the window draws it: catches a terminal
+                        // that's attached but placed outside its container.
+                        if let host = view.superview?.superview, let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                            host.cacheDisplay(in: host.bounds, to: bitmap)
+                            try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder + "/terminal.png"))
+                        }
+                    }
+                }
+            }
             // GITFUSE_DEBUG_MODE=changes|history|branches picks the main view.
             if let mode = ProcessInfo.processInfo.environment["GITFUSE_DEBUG_MODE"].flatMap(MainMode.init(rawValue:)) { mainMode = mode }
         }
@@ -224,6 +274,11 @@ struct ProjectWindow: View {
         }
         .focusedSceneValue(\.mainMode, $mainMode)
         .focusedSceneValue(\.projectSession, session)
+        // Plan cards and the Command log can type a command into the Terminal (not run) so the owner tries it.
+        .environment(\.typeIntoTerminal) { command, folder in
+            session.typeIntoTerminal(command, folder: folder)
+            showsCommandLog = true
+        }
         .focusedSceneValue(\.commandLogVisible, $showsCommandLog)
         .dropDestination(for: URL.self) { urls, _ in
             let folders = urls.filter(\.isFileURL)
@@ -236,6 +291,13 @@ struct ProjectWindow: View {
     private var subtitle: String {
         guard let graph = session.graph, let head = session.head else { return "" }
         return "\(head.label) · \(graph.summary.label)"
+    }
+
+    /// The branch for the toolbar, shortened in the middle past 28 characters (the tooltip has it in full).
+    static func toolbarBranch(_ label: String, limit: Int = 28) -> String {
+        guard label.count > limit else { return label }
+        let keep = limit - 1
+        return label.prefix(keep - keep / 2) + "…" + label.suffix(keep / 2)
     }
 }
 
@@ -332,13 +394,16 @@ private struct SyncToolbarButtons: View {
 
     var body: some View {
         let ready = session.assessment != nil && session.syncFlow == nil && session.commitFlow == nil
+        // The buttons act on the sidebar selection: "All repos" = everything, one repository = only that one.
+        let scope = session.actionScope
+        let short = scope.map { $0.isEmpty ? session.name : ($0 as NSString).lastPathComponent }
         Button {
-            Task { await session.fetchAll() }
+            Task { await session.fetchAll(title: short.map { "Fetch \($0)" } ?? "Fetch all", only: scope.map { [$0] }) }
         } label: {
             if session.isFetching {
                 Label { Text("Fetching…") } icon: { ProgressView().controlSize(.small) }
             } else {
-                Label("Fetch all", systemImage: "arrow.clockwise")
+                Label(short.map { "Fetch \($0)" } ?? "Fetch all", systemImage: "arrow.clockwise")
             }
         }
         .labelStyle(.titleAndIcon)
@@ -347,28 +412,35 @@ private struct SyncToolbarButtons: View {
         Button {
             session.beginSync(.pull)
         } label: {
-            Label("Pull all", systemImage: "arrow.down.to.line")
+            Label(short.map { "Pull \($0)" } ?? "Pull all", systemImage: "arrow.down.to.line")
         }
         .labelStyle(.titleAndIcon)
         .disabled(!ready)
-        .help("Fetch, then fast-forward every repository to what it should be. Shows the plan first.")
+        .help(scope == nil
+              ? "Fetch, then fast-forward every repository to what it should be. Shows the plan first."
+              : "Fetch \(short ?? ""), then fast-forward only it to its upstream, like `git pull` inside it. Select All repos to pull everything.")
         Button {
             session.beginSync(.push)
         } label: {
-            Label(pushTitle, systemImage: "arrow.up.to.line")
+            Label(pushTitle(short), systemImage: "arrow.up.to.line")
         }
         .labelStyle(.titleAndIcon)
         .disabled(!ready)
-        .help("Check readiness, then push submodules first and the parent last. Shows the plan first.")
+        .help(scope == nil
+              ? "Check readiness, then push submodules first and the parent last. Shows the plan first."
+              : "Check readiness, then push only \(short ?? ""). Select All repos to push everything in order.")
     }
 
-    private var pushTitle: String {
-        let ahead = session.health?.commitsToPush ?? 0
-        return ahead > 0 ? "Push… ↑\(ahead)" : "Push…"
+    private func pushTitle(_ short: String?) -> String {
+        let ahead = short == nil ? session.health?.commitsToPush ?? 0 : session.status?.statuses[session.actionScope ?? ""]?.ahead ?? 0
+        let title = short.map { "Push \($0)…" } ?? "Push…"
+        return ahead > 0 ? "\(title) ↑\(ahead)" : title
     }
 
     private var fetchHelp: String {
-        var text = "Fetch every repository from its remotes (never changes your branches or files)."
+        var text = session.actionScope == nil
+            ? "Fetch every repository from its remotes, 8 at a time (never changes your branches or files)."
+            : "Fetch only the selected repository (never changes your branches or files). Select All repos to fetch everything."
         if let date = session.lastFetchAttempt { text += " Last: \(Format.clock(date))." }
         if !session.fetchFailures.isEmpty { text += " Failed: \(session.fetchFailures.keys.sorted().joined(separator: ", "))." }
         return text

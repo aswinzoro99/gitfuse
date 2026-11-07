@@ -208,7 +208,7 @@ struct CommitPlanSheet: View {
                     close()
                     Task {
                         try? await Task.sleep(for: .milliseconds(300))  // let the commit sheet close first
-                        session.beginSync(.push)
+                        session.beginSync(.push, scope: .some(nil))
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -617,16 +617,18 @@ private struct StageCard: View {
 struct PlanCommandLine: View {
     let flow: any PlanProgressSource
     let step: PlanStep
+    @Environment(\.typeIntoTerminal) private var typeIntoTerminal
 
     var body: some View {
-        let explanations = CommandExplanation.explanations(for: step.gitArguments)
+        let arguments = step.commandArguments
+        let explanations = step.tool == nil ? CommandExplanation.explanations(for: arguments) : [:]
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             statusIcon
             FlowLayout(spacing: 5, lineSpacing: 2) {
-                Text("$ git").foregroundStyle(.secondary)
-                ForEach(Array(step.gitArguments.enumerated()), id: \.offset) { index, argument in
+                Text("$ \(step.executableName)").foregroundStyle(.secondary)
+                ForEach(Array(arguments.enumerated()), id: \.offset) { index, argument in
                     let text = Text(ShellQuoting.quote(argument))
-                        .foregroundStyle(index > 0 && step.gitArguments[index - 1] == "-m" ? AnyShapeStyle(.purple) : AnyShapeStyle(.primary))
+                        .foregroundStyle(index > 0 && arguments[index - 1] == "-m" ? AnyShapeStyle(.purple) : AnyShapeStyle(.primary))
                     if let explanation = explanations[index] {
                         text.underline(pattern: .dot).help(explanation)
                     } else {
@@ -637,6 +639,13 @@ struct PlanCommandLine: View {
             .font(.callout.monospaced())
             .textSelection(.enabled)
             .help(step.explanation)
+            .contextMenu {
+                Button("Copy Command") { Pasteboard.copy(step.commandLine) }
+                if let typeIntoTerminal {
+                    // git steps use `-C <repository>` from the project folder; a tool runs in its repository's folder.
+                    Button("Type into Terminal") { typeIntoTerminal(step.commandLine, step.tool == nil ? "" : step.repository) }
+                }
+            }
             Spacer(minLength: 0)
             if case .succeeded(let duration)? = flow.states[step.id], !flow.isReviewing {
                 Text(Format.duration(duration)).font(.caption.monospaced()).foregroundStyle(.secondary)

@@ -205,16 +205,16 @@ public enum CommitPlanner {
             }
             if !pointerNames.isEmpty {
                 steps.append(PlanStep(repository: path, arguments: ["--literal-pathspecs", "add", "--"] + pointerNames,
-                                      explanation: "Stage the new commits of \(pointerNames.joined(separator: ", ")) (their pointers)."))
+                                      explanation: "Stage the new commits of \(pointerNames.joined(separator: ", ")) in \(name(path))."))
             }
             steps.append(PlanStep(repository: path, arguments: ["commit", "-m", message],
-                                  explanation: isPointerOnly ? "Commit the new pointers." : "Commit what's staged in \(name(path))."))
+                                  explanation: isPointerOnly ? "Commit the submodules' new commits." : "Commit what's staged in \(name(path))."))
 
             let summary: String = {
                 var parts: [String] = []
                 if stagedFiles > 0 { parts.append(stagedFiles == 1 ? "1 file" : "\(stagedFiles) files") }
-                if !allRecorded.isEmpty { parts.append(allRecorded.count == 1 ? "1 pointer" : "\(allRecorded.count) pointers") }
-                return isPointerOnly ? "pointer only" : parts.joined(separator: " + ")
+                if !allRecorded.isEmpty { parts.append(allRecorded.count == 1 ? "1 submodule" : "\(allRecorded.count) submodules") }
+                return isPointerOnly ? "submodules only" : parts.joined(separator: " + ")
             }()
             stages.append(CommitStage(
                 repository: path, name: name(path), branch: status?.branch, detachedFix: fix, stagedFiles: stagedFiles,
@@ -254,14 +254,14 @@ public enum CommitPlanner {
                 if report.commitsBehind > 0 {
                     items.append(PreflightItem(
                         kind: .pointerWouldGoBack(submodule: submodule), level: .blocked,
-                        title: "Recording \(submodule) would move its pointer backwards",
-                        detail: "Its checkout is \(report.commitsBehind == 1 ? "1 commit" : "\(report.commitsBehind) commits") behind what \(name(path)) records, "
-                            + "so \(name(path))'s commit would drop \(report.commitsBehind == 1 ? "it" : "them"). Update \(submodule) first, or leave it out."
+                        title: "\(name(path)) would go back to an older commit of \(submodule)",
+                        detail: "Its checkout is \(report.commitsBehind == 1 ? "1 commit" : "\(report.commitsBehind) commits") behind the commit \(name(path)) uses, "
+                            + "so \(name(path))'s commit would drop \(report.commitsBehind == 1 ? "it" : "them"). Sync \(submodule) first, or leave it out."
                     ))
                 } else if report.unknownReasons.contains(.recordedCommitMissing) {
                     items.append(PreflightItem(kind: .pointerUnverified(submodule: submodule), level: .attention,
-                                               title: "GitFuse can't check \(submodule)'s pointer",
-                                               detail: "\(name(path)) records a commit \(submodule) hasn't fetched, so GitFuse can't tell whether the new pointer moves forward."))
+                                               title: "GitFuse can't check \(submodule)",
+                                               detail: "\(name(path)) records a commit \(submodule) hasn't fetched, so GitFuse can't tell whether its new commit moves forward."))
                 }
                 if report.movesBackwards == true {
                     items.append(PreflightItem(kind: .olderThanUpstream(submodule: submodule), level: .attention,
@@ -297,14 +297,14 @@ public enum CommitPlanner {
             if let parent = node.parentPath, !includedSet.contains(parent), request.excluded.contains(parent) {
                 items.append(PreflightItem(kind: .parentLeftOut(repository: path, parent: parent), level: .attention,
                                            title: "\(name(parent)) won't record \(name(path))'s new commit",
-                                           detail: "You left \(name(parent)) out, so its pointer to \(name(path)) stays where it is."))
+                                           detail: "You left \(name(parent)) out, so it keeps using the old commit of \(name(path))."))
             }
         }
 
         if !stages.isEmpty {
             if !items.contains(where: { if case .pointerWouldGoBack = $0.kind { true } else { false } }) {
-                items.append(PreflightItem(kind: .allForward, level: .passed, title: "No pointer moves backwards",
-                                           detail: "Every recorded submodule moves forward."))
+                items.append(PreflightItem(kind: .allForward, level: .passed, title: "No submodule goes backwards",
+                                           detail: "Every submodule moves forward."))
             }
             if !items.contains(where: { if case .detachedHead = $0.kind { $0.level == .blocked } else { false } }) {
                 items.append(PreflightItem(kind: .allOnBranches, level: .passed, title: "Every commit lands on a branch",

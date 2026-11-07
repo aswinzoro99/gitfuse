@@ -215,7 +215,7 @@ import Testing
 
     @Test func mentionsAStagedPointer() {
         let report = PointerReport(recorded: "aaaaaaaa", staged: "bbbbbbbb", checkedOut: "bbbbbbbb", commitsAhead: 2)
-        #expect(explain(report).hasSuffix("android-app has bbbbbbb staged as the new pointer (not committed yet)."))
+        #expect(explain(report).hasSuffix("android-app has bbbbbbb staged as libs/core's new commit (not committed yet)."))
     }
 
     @Test func everyStateHasALabelAndLegend() {

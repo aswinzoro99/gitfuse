@@ -24,6 +24,7 @@ private struct GeneralSettings: View {
     @AppStorage(PreferenceKey.appearance) private var appearance: AppearancePreference = .auto
     @AppStorage(PreferenceKey.showWelcomeOnLaunch) private var showWelcomeOnLaunch = true
     @AppStorage(PreferenceKey.showInMenuBar) private var showInMenuBar = true
+    @AppStorage(PreferenceKey.externalTerminal) private var externalTerminal = "com.apple.Terminal"
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
@@ -47,6 +48,10 @@ private struct GeneralSettings: View {
                     }
                 }
             if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
+            Picker("Open in Terminal uses", selection: $externalTerminal) {
+                ForEach(ExternalTerminal.installed) { Text($0.name).tag($0.bundleIdentifier) }
+            }
+            .help("The app Project › Open in Terminal (⌥⌘T) opens the selected repository in. The built-in Terminal (⌃`) is separate.")
             Text("Settings live on this Mac only. GitFuse never writes settings into your repositories.")
                 .font(.caption).foregroundStyle(.secondary)
         }

@@ -84,22 +84,22 @@ public struct ProjectHealthSummary: Codable, Hashable, Sendable {
         let blocked: [(Int, String)] = [
             (unreadable, plural(unreadable, "repo unreadable", "repos unreadable")),
             (conflicted, plural(conflicted, "conflict", "conflicts")),
-            (backwardsPointers, plural(backwardsPointers, "pointer backwards", "pointers backwards")),
-            (unpushedPointers, plural(unpushedPointers, "unpushed pointer", "unpushed pointers")),
+            (backwardsPointers, plural(backwardsPointers, "submodule going backwards", "submodules going backwards")),
+            (unpushedPointers, plural(unpushedPointers, "submodule commit not pushed", "submodule commits not pushed")),
             (detached, "\(detached) detached"),
         ]
         if let first = blocked.first(where: { $0.0 > 0 }) { return Headline(level: .blocked, text: first.1) }
         let attention: [(Int, String)] = [
             (commitsToPush, "\(commitsToPush) to push"),
-            (notRecorded, "\(notRecorded) to record"),
-            (staleCheckouts, plural(staleCheckouts, "stale checkout", "stale checkouts")),
+            (notRecorded, "\(notRecorded) not in parent yet"),
+            (staleCheckouts, plural(staleCheckouts, "submodule behind parent", "submodules behind parent")),
             (uninitialized, "\(uninitialized) not initialized"),
             (commitsToPull, "\(commitsToPull) to pull"),
             (changedPaths, plural(changedPaths, "change", "changes")),
         ]
         if let first = attention.first(where: { $0.0 > 0 }) { return Headline(level: .attention, text: first.1) }
         if unknownPointers > 0 {
-            return Headline(level: .unknown, text: plural(unknownPointers, "pointer unknown", "pointers unknown"))
+            return Headline(level: .unknown, text: plural(unknownPointers, "submodule can't be checked", "submodules can't be checked"))
         }
         return Headline(level: .ok, text: "In sync")
     }

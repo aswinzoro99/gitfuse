@@ -205,7 +205,7 @@ public enum BranchPlanner {
             title = "Bump \(submodule) to its latest commit"
             steps = [step(["merge", "--ff-only", "@{upstream}"], "Move \(submodule) forward to the newest commit of its upstream (after Fetch all).", .safe, in: submodule),
                      PlanStep(repository: parent, arguments: ["--literal-pathspecs", "add", "--", pathInParent],
-                              explanation: "Stage \(submodule)'s new commit as the pointer (commit it with the other changes).")]
+                              explanation: "Stage \(submodule)'s new commit in its parent (commit it with the other changes).")]
         }
         return Plan(title: "\(title) · \(repositoryName)", projectRoot: root, steps: steps)
     }

@@ -73,6 +73,10 @@ public actor GitRunner {
         environment: [String: String] = [:], onOutput: (@Sendable (OutputChunk) -> Void)? = nil
     ) async throws(GitRunnerError) -> CommandResult {
         guard plan.contains(step) else { throw .stepNotInApprovedPlan }
+        if let tool = step.tool {
+            return await executeTool(tool, step: step, projectRoot: plan.plan.projectRoot, action: action, timeout: timeout,
+                                     onOutput: onOutput)
+        }
         return await execute(step.gitArguments, in: plan.plan.projectRoot, commandClass: step.classification.commandClass,
                              action: action, timeout: timeout,
                              extraEnvironment: step.environment.merging(environment) { _, new in new }, acceptedExitCodes: [0],
@@ -118,6 +122,45 @@ public actor GitRunner {
             spec, displayExecutable: installation.displayName, repository: repository, commandClass: commandClass,
             environment: standard, commandEnvironment: extraEnvironment, action: action,
             acceptedExitCodes: acceptedExitCodes, onOutput: onOutput
+        )
+        await limiter.release()
+        return result
+    }
+
+    /// A plan's tool step (e.g. `flutter pub get`): the program is looked up on the login shell's PATH (the same
+    /// environment git gets, so Homebrew and FVM tools are found), run without a shell in the repository's folder,
+    /// and recorded like a git command.
+    private func executeTool(
+        _ tool: ToolCommand, step: PlanStep, projectRoot: URL, action: ActionContext, timeout: Timeout,
+        onOutput: (@Sendable (OutputChunk) -> Void)?
+    ) async -> CommandResult {
+        let directory = step.repository.isEmpty ? projectRoot : projectRoot.appending(path: step.repository)
+        let path = installation.environment["PATH"]
+        let executable = tool.program.contains("/") ? URL(filePath: tool.program) : ExecutableSearch.find(tool.program, path: path)
+        guard let executable, FileManager.default.isExecutableFile(atPath: executable.path) else {
+            return await RecordedExecution.notRun(
+                arguments: tool.arguments, executable: URL(filePath: tool.program), displayExecutable: tool.program,
+                directory: directory, repository: step.repository.isEmpty ? projectRoot.lastPathComponent : step.repository,
+                commandClass: nil,
+                status: .failedToLaunch("\(tool.program) wasn't found on your login shell's PATH (\(path ?? "empty")). "
+                    + "Change the command in Project Settings, e.g. to its full path."),
+                action: action
+            )
+        }
+        guard await limiter.acquire() else {
+            return await RecordedExecution.notRun(
+                arguments: tool.arguments, executable: executable, displayExecutable: tool.program, directory: directory,
+                repository: step.repository.isEmpty ? projectRoot.lastPathComponent : step.repository, commandClass: nil,
+                status: .cancelled, action: action
+            )
+        }
+        let spec = ProcessSpec(executable: executable, arguments: tool.arguments, directory: directory,
+                               environment: installation.environment, timeout: timeout.resolved(for: .historyOrRemote),
+                               terminationGrace: terminationGrace)
+        let result = await RecordedExecution.run(
+            spec, displayExecutable: tool.program,
+            repository: step.repository.isEmpty ? projectRoot.lastPathComponent : step.repository,
+            commandClass: nil, environment: [:], action: action, onOutput: onOutput
         )
         await limiter.release()
         return result

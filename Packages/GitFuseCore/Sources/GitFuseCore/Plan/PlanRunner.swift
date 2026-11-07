@@ -212,9 +212,24 @@ public enum CommandExplanation {
         switch name {
         case "commit": "Record what's staged in this repository as a new commit."
         case "add": "Stage these paths for the next commit. A submodule path stages the commit the submodule has checked out (its new pointer)."
-        case "switch": rest.contains("-c")
-            ? "Create a branch at the current commit and move onto it. Files and staged changes stay as they are."
-            : "Move onto this branch."
+        case "switch":
+            if rest.contains("--detach") {
+                "Check out this exact commit without being on a branch (\"detached HEAD\"). Uncommitted changes come along unless they'd be overwritten."
+            } else if rest.contains("-c") {
+                "Create a branch and move onto it. Files and staged changes stay as they are."
+            } else {
+                "Move onto this branch: the files change to its last commit. Uncommitted changes come along unless they'd be overwritten."
+            }
+        case "merge": rest.contains("--ff-only")
+            ? "Bring this branch up to the given commit. --ff-only means it only moves forward; git refuses instead of creating a merge commit."
+            : "Combine another branch's commits into this one."
+        case "branch": rest.contains { $0.hasPrefix("--set-upstream-to") }
+            ? "Set which remote branch this branch tracks, so `git pull` and `git push` know where to go."
+            : "List, create or delete branches."
+        case "submodule": "Work with submodules: repositories inside this one, each pinned to a commit the parent records."
+        case "fetch": "Download new commits and branches from the remote. Your branches and files don't change."
+        case "pull": "Fetch, then bring the new commits into your branch."
+        case "push": "Upload your branch's new commits to the remote."
         case "restore": "Put files back from a commit (or unstage them)."
         case "clean": "Delete untracked files."
         case "rm": "Remove paths from the index."
@@ -231,6 +246,11 @@ public enum CommandExplanation {
         case ("restore", "--staged"): "Reset the staged version."
         case ("restore", "--worktree"): "Reset the file on disk."
         case ("clean", "-f"): "Really delete (git refuses without it)."
+        case ("submodule", "update"): "Put submodules at the commits the parent records."
+        case ("submodule", "--init"): "Set up submodules that were never downloaded (clone them first)."
+        case ("submodule", "--recursive"): "Also do it for submodules inside submodules."
+        case ("switch", "--track"): "Make the new branch track the remote branch it starts from."
+        case ("fetch", "--prune"): "Also forget remote branches that were deleted on the remote."
         default: nil
         }
     }

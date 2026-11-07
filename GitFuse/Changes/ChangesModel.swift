@@ -131,7 +131,7 @@ extension ProjectSession {
         let title = Self.title(staged ? "Stage" : "Unstage", usable)
         let action = ActionContext(ActionInfo(title: title), recorder: log)
         let byRepository = Dictionary(grouping: usable, by: \.id.repository)
-        Task {
+        enqueueIndexWrite { [self] in
             for (repository, rows) in byRepository.sorted(by: { $0.key < $1.key }) {
                 let paths = rows.flatMap { row -> [String] in
                     if let file = row.file { return Stager.paths(for: file) }
@@ -155,7 +155,7 @@ extension ProjectSession {
         let stager = Stager(runner: runner, root: root, patchDirectory: paths.patchDirectory)
         let action = ActionContext(ActionInfo(title: "\(stage ? "Stage" : "Unstage") hunk \(hunk.index + 1) of \(file.fileName)"),
                                    recorder: log)
-        Task {
+        enqueueIndexWrite { [self] in
             if case .failure(let error) = await stager.apply(hunk, of: diff, in: repository, reverse: !stage, action: action) {
                 await Alerts.showGitError(title: "Couldn't \(stage ? "stage" : "unstage") the hunk", error: error)
             }
@@ -172,12 +172,48 @@ extension ProjectSession {
         return (Discarder.plan(items, projectRoot: root, repositoriesWithoutCommits: withoutCommits, rootName: name), items)
     }
 
+    /// The rows the Changes list shows: sidebar selection and filter applied, collapsed groups included.
+    var visibleChangeRows: [ChangeRow] {
+        guard let status else { return [] }
+        return ChangeSections.build(status, rootName: name, selection: selection, filter: changesFilter).flatMap(\.rows)
+    }
+
+    /// Whether any repository has changed files (enables Project › Discard All Changes…).
+    var hasFileChanges: Bool {
+        status?.statuses.values.contains { !$0.changes.isEmpty } ?? false
+    }
+
+    /// Discard All Changes… (Project menu, ⌥⌘⌫) or a group header's "Discard N Changes in …": asks to discard
+    /// every file the list shows, or one group's. Pointer rows are skipped. The sheet says when the list was
+    /// narrowed, so "all" can't be mistaken for more (or less) than it is. Beeps when there's nothing to discard.
+    func requestDiscardAll(in section: ChangeSection? = nil) {
+        let rows = section?.rows ?? visibleChangeRows
+        guard let (plan, items) = discardPlan(for: rows) else {
+            NSSound.beep()
+            return
+        }
+        var scope = ""
+        if let section {
+            scope += " in \(section.name)"
+        } else if case .repository(let path) = selection {
+            scope += " in \(path.isEmpty ? name : path)"
+        }
+        let filter = changesFilter.trimmingCharacters(in: .whitespaces)
+        if !filter.isEmpty { scope += " matching “\(filter)”" }
+        var notes: [String] = []
+        if !scope.isEmpty { notes.append("Only files\(scope), as the list shows them.") }
+        if rows.contains(where: \.id.isPointer) { notes.append("Submodule commits in the parent stay as they are.") }
+        discardRequest = DiscardRequest(plan: plan, items: items, note: notes.isEmpty ? nil : notes.joined(separator: " "))
+    }
+
     /// Copies the files to the Trash, then runs the approved discard plan. Returns where the copies went.
     func discard(_ plan: Plan, items: [Discarder.Item]) async -> URL? {
         guard let runner = appModelRunner else { return nil }
         let backup: URL?
         do {
-            backup = try Discarder.backUp(items, projectRoot: root, rootName: name)
+            // Off the main thread: discarding everything can mean copying hundreds of files (or a few large ones).
+            let root = root, name = name
+            backup = try await Task.detached { try Discarder.backUp(items, projectRoot: root, rootName: name) }.value
         } catch {
             await Alerts.showGitError(title: "Nothing was discarded",
                                       error: GitCommandError(commandLine: "", message: "GitFuse couldn't copy the files to the Trash first: \(error.localizedDescription)"))
@@ -198,7 +234,7 @@ extension ProjectSession {
 
     private static func title(_ verb: String, _ rows: [ChangeRow]) -> String {
         if rows.count == 1, let row = rows.first {
-            return row.id.isPointer ? "\(verb) \(row.id.path) pointer" : "\(verb) \((row.id.path as NSString).lastPathComponent)"
+            return row.id.isPointer ? "\(verb) \(row.id.path)" : "\(verb) \((row.id.path as NSString).lastPathComponent)"
         }
         return "\(verb) \(rows.count) changes"
     }

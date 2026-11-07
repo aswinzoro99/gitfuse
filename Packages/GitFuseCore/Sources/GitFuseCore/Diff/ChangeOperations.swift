@@ -15,6 +15,25 @@ public struct GitCommandError: Error, Hashable, Sendable {
         self.commandLine = commandLine
         self.message = message
     }
+
+    /// The command line cut to at most `limit` characters at a space, with " …" appended, for alerts: staging
+    /// hundreds of files would otherwise list every path and push the alert's buttons off the screen. The Command
+    /// log keeps the full command.
+    public func commandLine(limit: Int) -> (text: String, isShortened: Bool) {
+        Self.shorten(commandLine, limit: limit)
+    }
+
+    /// git's message cut the same way (a failing hook can print pages).
+    public func message(limit: Int) -> (text: String, isShortened: Bool) {
+        Self.shorten(message, limit: limit)
+    }
+
+    static func shorten(_ text: String, limit: Int) -> (text: String, isShortened: Bool) {
+        guard text.count > limit else { return (text, false) }
+        let head = text.prefix(limit)
+        let cut = head.lastIndex(of: " ").map { head[..<$0] } ?? head
+        return (cut + " …", true)
+    }
 }
 
 // MARK: - Diffs

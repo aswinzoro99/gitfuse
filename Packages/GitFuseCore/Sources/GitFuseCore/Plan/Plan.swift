@@ -12,17 +12,43 @@ public enum RiskLevel: String, Codable, Sendable, CaseIterable, Comparable {
     }
 }
 
-/// One git command in a plan: which repo, the exact arguments, and a plain-English explanation.
+/// A program other than git that a plan runs, e.g. `flutter pub get` after submodules moved (a project setting).
+/// It runs without a shell, from the login shell's PATH, in the step's repository folder.
+public struct ToolCommand: Hashable, Sendable, Codable {
+    /// The program's name (`flutter`) or path.
+    public var program: String
+    public var arguments: [String]
+
+    public init(program: String, arguments: [String]) {
+        self.program = program
+        self.arguments = arguments
+    }
+
+    /// Splits a typed command line like a shell would (quotes, backslashes), without running a shell.
+    /// nil when it's empty or has an unbalanced quote.
+    public init?(commandLine: String) {
+        let words = SequenceExpander.tokenize(commandLine)
+        guard let program = words.first, !program.isEmpty else { return nil }
+        self.init(program: program, arguments: Array(words.dropFirst()))
+    }
+
+    public var commandLine: String { ShellQuoting.commandLine(executable: program, arguments: arguments) }
+}
+
+/// One command in a plan: which repo, the exact arguments, and a plain-English explanation. Almost always git; a
+/// `tool` step runs another program (see `ToolCommand`).
 public struct PlanStep: Identifiable, Hashable, Sendable {
     public let id: UUID
     /// Repository path relative to the project root (`libs/core`); empty for the root repository.
     public var repository: String
-    /// git arguments without `-C <repository>`, e.g. `["commit", "-m", "Fix null session"]`.
+    /// git arguments without `-C <repository>`, e.g. `["commit", "-m", "Fix null session"]`. Empty for a tool step.
     public var arguments: [String]
     public var explanation: String
     public var risk: RiskLevel
     /// Variables set for this command only, shown inline before it (e.g. `GIT_EDITOR=true` for `rebase --continue`).
     public var environment: [String: String]
+    /// Set when the step runs another program instead of git.
+    public var tool: ToolCommand?
 
     public init(id: UUID = UUID(), repository: String, arguments: [String], explanation: String, risk: RiskLevel = .safe,
                 environment: [String: String] = [:]) {
@@ -34,16 +60,34 @@ public struct PlanStep: Identifiable, Hashable, Sendable {
         self.environment = environment
     }
 
+    /// A step that runs `tool` in `repository`'s folder.
+    public init(id: UUID = UUID(), repository: String, tool: ToolCommand, explanation: String, risk: RiskLevel = .caution) {
+        self.init(id: id, repository: repository, arguments: [], explanation: explanation, risk: risk)
+        self.tool = tool
+    }
+
     /// The full argument vector GitRunner executes from the project root: `-C <repository>` plus `arguments`.
     public var gitArguments: [String] {
         repository.isEmpty ? arguments : ["-C", repository] + arguments
+    }
+
+    /// What's shown and run: `git` or the tool's program.
+    public var executableName: String { tool?.program ?? "git" }
+
+    /// The arguments after `executableName`.
+    public var commandArguments: [String] { tool?.arguments ?? gitArguments }
+
+    /// The step as a copy-pasteable shell line (`git -C libs/core merge --ff-only 1a2b3c4`, `flutter pub get`).
+    public var commandLine: String {
+        ShellQuoting.commandLine(executable: executableName, arguments: commandArguments,
+                                 environmentPrefix: environment.sorted { $0.key < $1.key }.map { (name: $0.key, value: $0.value) })
     }
 
     public var classification: CommandClassification { CommandClassifier.classify(gitArguments) }
 
     /// The declared risk, raised to `.destructive` when the classifier says the command is destructive.
     public var effectiveRisk: RiskLevel {
-        classification.isDestructive ? .destructive : risk
+        tool == nil && classification.isDestructive ? .destructive : risk
     }
 }
 
@@ -103,8 +147,10 @@ public struct Plan: Identifiable, Sendable {
         for stage in stages {
             for (index, step) in stage.steps.enumerated() {
                 lines.append(ShellQuoting.ScriptLine(
-                    directory: projectRoot.path,
-                    command: ShellQuoting.commandLine(executable: displayExecutable, arguments: step.gitArguments,
+                    // git steps use `-C <repository>`; a tool runs in the repository's folder.
+                    directory: step.tool != nil && !step.repository.isEmpty
+                        ? projectRoot.appending(path: step.repository).path : projectRoot.path,
+                    command: ShellQuoting.commandLine(executable: step.tool?.program ?? displayExecutable, arguments: step.commandArguments,
                                                       environmentPrefix: step.environment.sorted { $0.key < $1.key }
                                                           .map { (name: $0.key, value: $0.value) }),
                     comment: index == 0 ? "\(stage.repository.isEmpty ? projectRoot.lastPathComponent : stage.repository): \(stage.summary)" : nil

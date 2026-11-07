@@ -29,6 +29,8 @@ final class ProjectSession: Identifiable {
     /// Live status of every repository; nil until the project is open.
     private(set) var status: ProjectStatusSnapshot?
     var selection: SidebarSelection? = .all
+    /// The Changes list's "Filter files" text (kept here so Discard All Changes… acts on what the list shows).
+    var changesFilter = ""
     /// A discard waiting for the owner's confirmation (shown as a sheet).
     var discardRequest: DiscardRequest?
     /// The text in the commit box ("What did you change?").
@@ -41,6 +43,16 @@ final class ProjectSession: Identifiable {
     var actionPlan: ActionPlan?
     /// The Stash sheet is open.
     var showsStash = false
+    /// The owner's shells in the bottom panel's Terminal tab.
+    let terminals = TerminalStore()
+    /// What the bottom panel shows (the window keeps whether it's open).
+    var drawerTab: DrawerTab = .commandLog
+    /// The submodule suggestion the owner hid with "Not Now" (it comes back when the suggestion changes).
+    var dismissedSuggestion: SubmoduleSuggestion?
+    /// Stage/unstage actions queued or running (the Changes header shows a spinner when they take a moment).
+    private(set) var pendingIndexWrites = 0
+    /// The last queued stage/unstage action; the next one waits for it (see `enqueueIndexWrite`).
+    @ObservationIgnored private var lastIndexWrite: Task<Void, Never>?
     /// This project's sequences plus the all-projects ones.
     var sequences: [GitSequence] = []
     /// The sequence run sheet, while it's open.
@@ -152,6 +164,25 @@ final class ProjectSession: Identifiable {
     /// The git runner, once git has been located.
     var appModelRunner: GitRunner? { appModel?.runner }
 
+    /// Finds the project's repositories again (after submodules were set up), then restarts status.
+    func rebuildTree() async {
+        guard let appModel else { return }
+        await reassess(appModel: appModel, action: .background("Find repositories again"))
+    }
+
+    /// Runs a stage/unstage action once the ones queued before it have finished. Run side by side, two quick clicks
+    /// both call git on the same index and the second fails with "Unable to create '.git/index.lock': File exists"
+    /// (staging hundreds of new files can take seconds, long enough to click again).
+    func enqueueIndexWrite(_ work: @escaping @MainActor () async -> Void) {
+        let previous = lastIndexWrite
+        pendingIndexWrites += 1
+        lastIndexWrite = Task {
+            await previous?.value
+            await work()
+            pendingIndexWrites -= 1
+        }
+    }
+
     /// Re-reads these repositories' status now (after GitFuse changed them), in the background.
     func refresh(repositories: Set<String>) async {
         await engine?.refresh(RefreshRequest(repositories: repositories))
@@ -179,6 +210,7 @@ final class ProjectSession: Identifiable {
     }
 
     func close() {
+        terminals.closeAll()
         stopStatus()
         if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }
         activationObserver = nil

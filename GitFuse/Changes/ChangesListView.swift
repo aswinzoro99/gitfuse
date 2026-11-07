@@ -8,12 +8,11 @@ import SwiftUI
 struct ChangesListView: View {
     @Bindable var session: ProjectSession
     @Binding var selection: Set<ChangeID>
-    @State private var filter = ""
     @State private var collapsed: Set<String> = []
 
     var body: some View {
         let sections = session.status.map {
-            ChangeSections.build($0, rootName: session.name, selection: session.selection, filter: filter)
+            ChangeSections.build($0, rootName: session.name, selection: session.selection, filter: session.changesFilter)
         } ?? []
         VStack(spacing: 0) {
             header(sections)
@@ -48,6 +47,7 @@ struct ChangesListView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                IndexWriteSpinner(isActive: session.pendingIndexWrites > 0)
                 Spacer(minLength: 4)
                 Button {
                     session.showsStash = true
@@ -65,7 +65,7 @@ struct ChangesListView: View {
                     .font(.callout)
                 }
             }
-            SearchField(text: $filter, prompt: "Filter files")
+            SearchField(text: $session.changesFilter, prompt: "Filter files")
                 .controlSize(.small)
         }
         .padding(.horizontal, 12)
@@ -74,19 +74,19 @@ struct ChangesListView: View {
 
     private func summary(files: Int, pointers: Int, repos: Int) -> String {
         var parts = [files == 1 ? "1 file" : "\(files) files"]
-        if pointers > 0 { parts.append(pointers == 1 ? "1 pointer" : "\(pointers) pointers") }
+        if pointers > 0 { parts.append(pointers == 1 ? "1 submodule" : "\(pointers) submodules") }
         if repos > 1 { parts.append("\(repos) repos") }
         return parts.joined(separator: " · ")
     }
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: filter.isEmpty ? "checkmark.circle" : "magnifyingglass")
+            Image(systemName: session.changesFilter.isEmpty ? "checkmark.circle" : "magnifyingglass")
                 .font(.title)
-                .foregroundStyle(filter.isEmpty ? .green : .secondary)
-            Text(filter.isEmpty ? "No changes" : "No files match “\(filter)”")
+                .foregroundStyle(session.changesFilter.isEmpty ? .green : .secondary)
+            Text(session.changesFilter.isEmpty ? "No changes" : "No files match “\(session.changesFilter)”")
                 .font(.headline)
-            if filter.isEmpty, session.status?.refreshedAt == nil {
+            if session.changesFilter.isEmpty, session.status?.refreshedAt == nil {
                 Text("Reading status…").foregroundStyle(.secondary)
             }
         }
@@ -109,6 +109,13 @@ struct ChangesListView: View {
                 } header: {
                     SectionHeader(section: section, isCollapsed: collapsed.contains(section.id), session: session) {
                         if collapsed.contains(section.id) { collapsed.remove(section.id) } else { collapsed.insert(section.id) }
+                    }
+                    .contextMenu {
+                        let files = section.fileCount
+                        Button("Discard \(files == 1 ? "1 Change" : "\(files) Changes") in \(section.name)…") {
+                            session.requestDiscardAll(in: section)
+                        }
+                        .disabled(files == 0)
                     }
                 }
             }
@@ -168,6 +175,8 @@ struct DiscardRequest: Identifiable {
     let id = UUID()
     var plan: Plan
     var items: [Discarder.Item]
+    /// What a "discard all" was narrowed to (repository, filter) and what it leaves alone; shown on the sheet.
+    var note: String?
 }
 
 /// "☑ libs/core  feature/login   2 files" with a collapse chevron.
@@ -221,7 +230,7 @@ private struct SectionHeader: View {
     private var counts: String {
         var parts: [String] = []
         if section.fileCount > 0 { parts.append(section.fileCount == 1 ? "1 file" : "\(section.fileCount) files") }
-        if section.pointerCount > 0 { parts.append(section.pointerCount == 1 ? "1 pointer" : "\(section.pointerCount) pointers") }
+        if section.pointerCount > 0 { parts.append(section.pointerCount == 1 ? "1 submodule" : "\(section.pointerCount) submodules") }
         return parts.joined(separator: " · ")
     }
 }
@@ -255,10 +264,10 @@ private struct ChangeRowView: View {
             return row.checkState == .checked ? "In the next commit. Uncheck to unstage." : "Check to stage it for the next commit."
         case .pointer(_, let report):
             if report.commitsBehind > 0 {
-                return "Staging this would move the pointer backwards (the checkout is older than what's recorded)."
+                return "Staging this would make the parent use an older commit (the submodule is behind the commit it uses). Sync it instead."
             }
-            if !row.canToggle { return "GitFuse can't tell where this pointer would move." }
-            return row.checkState == .checked ? "The new pointer is staged. Uncheck to unstage." : "Check to record the new pointer in the next commit."
+            if !row.canToggle { return "GitFuse can't tell whether this moves forward. Fetch first." }
+            return row.checkState == .checked ? "The submodule's new commit is staged in its parent. Uncheck to unstage." : "Check to make the parent use the submodule's new commit in the next commit."
         }
     }
 
@@ -303,7 +312,7 @@ private struct ChangeRowView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.blue)
                 .frame(width: 18)
-                .help("Submodule pointer")
+                .help("Submodule: which of its commits the parent uses")
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(row.id.path).fontWeight(.semibold)
@@ -335,7 +344,7 @@ private struct ChangeRowView: View {
         case (0, 0):
             if report.unknownReasons.contains(.recordedCommitMissing) { return "commit not fetched" }
             if !report.unknownReasons.isEmpty { return "can't compare" }
-            return report.staged != nil ? "pointer staged" : "changed"
+            return report.staged != nil ? "staged" : "changed"
         case (let ahead, 0): return "+\(commits(ahead))"
         case (0, let behind): return "−\(commits(behind))"
         case (let ahead, let behind): return "+\(ahead) −\(behind)"
@@ -384,6 +393,32 @@ struct StatusBadge: View {
 }
 
 /// A checkbox with a mixed state (some staged). Clicking runs `action`.
+/// A small spinner while stage/unstage actions run, so a slow one (hundreds of new files) visibly responds to the
+/// click. It appears only after a moment, so quick actions don't flicker.
+private struct IndexWriteSpinner: View {
+    let isActive: Bool
+    @State private var isShown = false
+
+    var body: some View {
+        HStack {
+            if isShown {
+                ProgressView()
+                    .controlSize(.small)
+                    .help("Updating what goes in the next commit…")
+                    .accessibilityLabel("Updating what goes in the next commit")
+            }
+        }
+        .task(id: isActive) {
+            guard isActive else {
+                isShown = false
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { isShown = true }
+        }
+    }
+}
+
 struct TriStateCheckbox: View {
     let state: CheckState
     let action: () -> Void

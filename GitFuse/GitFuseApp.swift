@@ -90,6 +90,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
     }
 
+    /// Folders handed to GitFuse from outside (`open -a GitFuse <folder>`, e.g. from its own Terminal) open as
+    /// projects, the same way as the Open panel.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let folders = urls.filter { url in
+            var isDirectory: ObjCBool = false
+            return url.isFileURL && FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        }
+        guard !folders.isEmpty else { return }
+        Task { @MainActor in await AppModel.shared.open(folders) }
+    }
+
     /// Clicking the Dock icon with no windows open shows the welcome window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { AppModel.shared.showWelcome() }
@@ -149,11 +160,38 @@ private struct AppCommands: Commands {
         }
 
         CommandMenu("Project") {
-            Button(commandLogVisible == true ? "Hide Command Log" : "Show Command Log") {
-                commandLogVisible = !(commandLogVisible ?? true)
+            let logShown = commandLogVisible == true && session?.drawerTab == .commandLog
+            Button(logShown ? "Hide Command Log" : "Show Command Log") {
+                if logShown {
+                    commandLogVisible = false
+                } else {
+                    session?.drawerTab = .commandLog
+                    commandLogVisible = true
+                }
             }
             .keyboardShortcut("y", modifiers: [.command, .shift])
             .disabled(commandLogVisible == nil)
+            let terminalShown = commandLogVisible == true && session?.drawerTab == .terminal
+            Button(terminalShown ? "Hide Terminal" : "Show Terminal") {
+                if terminalShown {
+                    commandLogVisible = false
+                } else {
+                    session?.drawerTab = .terminal
+                    session?.ensureTerminal()
+                    commandLogVisible = true
+                }
+            }
+            .keyboardShortcut("`", modifiers: .control)
+            .disabled(commandLogVisible == nil || session?.assessment == nil)
+            Button("New Terminal") {
+                session?.newTerminal()
+                commandLogVisible = true
+            }
+            .keyboardShortcut("`", modifiers: [.control, .shift])
+            .disabled(commandLogVisible == nil || session?.assessment == nil)
+            Button("Open in \(ExternalTerminal.preferred.name)") { session?.openInExternalTerminal() }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+                .disabled(session?.assessment == nil)
             Button("Show in Finder") {
                 if let session { NSWorkspace.shared.activateFileViewerSelecting([session.root]) }
             }
@@ -188,15 +226,30 @@ private struct AppCommands: Commands {
             Button("Fetch All") { if let session { Task { await session.fetchAll() } } }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .disabled(session?.assessment == nil)
-            Button("Pull All…") { session?.beginSync(.pull) }
+            Button(session?.actionScope == nil ? "Pull All…" : "Pull \(session?.actionScopeName ?? "")…") { session?.beginSync(.pull) }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .disabled(session?.assessment == nil)
-            Button("Push…") { session?.beginSync(.push) }
+            Button(session?.actionScope == nil ? "Push…" : "Push \(session?.actionScopeName ?? "")…") { session?.beginSync(.push) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
                 .disabled(session?.assessment == nil)
+            Divider()
+            // Submodules: what the selected submodule (or every submodule) should be at.
+            Button(session?.submoduleScopeName.map { "Sync \($0)…" } ?? "Sync Submodules…") { session?.beginSync(.sync) }
+                .keyboardShortcut("j", modifiers: [.command, .control])
+                .disabled(session?.assessment == nil || !(session?.hasSubmodules ?? false))
+            Button(session?.submoduleScopeName.map { "Update \($0) to Latest…" } ?? "Update Submodules to Latest…") { session?.beginSync(.update) }
+                .keyboardShortcut("u", modifiers: [.command, .control])
+                .disabled(session?.assessment == nil || !(session?.hasSubmodules ?? false))
+            Button("Set Up Submodules…") { session?.beginSync(.setUp, scope: .some(nil)) }
+                .disabled(session?.assessment == nil || (session?.graph?.summary.uninitialized.isEmpty ?? true))
+            Divider()
             Button("Stash…") { session?.showsStash = true }
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 .disabled(session?.assessment == nil)
+            // Whatever the Changes list shows (filter and sidebar selection applied); always confirmed on a sheet.
+            Button("Discard All Changes…") { session?.requestDiscardAll() }
+                .keyboardShortcut(.delete, modifiers: [.command, .option])
+                .disabled(mainMode != .changes || !(session?.hasFileChanges ?? false))
             Divider()
             ForEach(Array(model.orderedSessions.prefix(9).enumerated()), id: \.element.id) { index, project in
                 Button(project.name) { model.router.focus(project.id) }

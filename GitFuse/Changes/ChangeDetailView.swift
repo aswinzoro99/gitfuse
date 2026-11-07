@@ -249,13 +249,13 @@ private struct PointerChangeView: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(row.id.path) pointer")
+                        Text("\(row.id.path) · submodule")
                             .font(.title3.weight(.semibold))
                         Text("in \(parentName): which commit of \(submodule) the parent records")
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(row.checkState == .checked ? "Unstage Pointer" : "Stage Pointer") {
+                    Button(row.checkState == .checked ? "Unstage Submodule" : "Stage Submodule") {
                         session.setStaged([row], staged: row.checkState != .checked)
                     }
                     .disabled(!row.canToggle)
@@ -376,6 +376,10 @@ struct DiscardSheet: View {
                         .font(.headline)
                     Text("A copy of each file goes to the Trash first, so you can get it back.")
                         .foregroundStyle(.secondary)
+                    if let note = request.note {
+                        Text(note)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
@@ -394,21 +398,22 @@ struct DiscardSheet: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("These commands will run:").font(.subheadline.weight(.semibold))
-                ForEach(request.plan.steps) { step in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(step.explanation).font(.callout)
-                        Text("$ " + ShellQuoting.commandLine(executable: "git", arguments: step.gitArguments))
-                            .font(.callout.monospaced())
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .lineLimit(3)
-                    }
+                // Every path is shown: a long list scrolls instead of being cut off.
+                if request.plan.steps.reduce(0, { $0 + $1.gitArguments.joined().count }) > 600 {
+                    ScrollView { commands }
+                        .frame(height: 200)
+                } else {
+                    commands
                 }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
             HStack {
+                if isRunning {
+                    ProgressView().controlSize(.small)
+                    Text("Copying to the Trash and discarding…").font(.callout).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("Cancel", role: .cancel, action: dismiss)
                     .keyboardShortcut(.cancelAction)
@@ -426,5 +431,21 @@ struct DiscardSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+    }
+
+    private var commands: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(request.plan.steps) { step in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(step.explanation).font(.callout)
+                    Text("$ " + step.commandLine)
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

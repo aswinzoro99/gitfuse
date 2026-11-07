@@ -4,6 +4,8 @@ import SwiftUI
 /// The Command log (board 5): every command GitFuse ran, grouped by action, newest at the bottom.
 struct CommandLogPanel: View {
     @Bindable var model: CommandLogModel
+    /// "Command log | Terminal" in a project window's bottom panel; nil for the standalone app log window.
+    var drawerTab: Binding<DrawerTab>?
     /// Shows a collapse button (the project window's drawer); nil for the standalone app log window.
     var collapse: (() -> Void)?
 
@@ -32,11 +34,15 @@ struct CommandLogPanel: View {
 
     private func headerContent(compact: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "terminal")
-                .foregroundStyle(.secondary)
-            Text("Command log")
-                .font(.headline)
-                .fixedSize()
+            if let drawerTab {
+                DrawerTabPicker(selection: drawerTab)
+            } else {
+                Image(systemName: "terminal")
+                    .foregroundStyle(.secondary)
+                Text("Command log")
+                    .font(.headline)
+                    .fixedSize()
+            }
             if !compact {
                 Text(model.commandsToday == 1 ? "1 command today" : "\(model.commandsToday) commands today")
                     .font(.callout)
@@ -108,6 +114,8 @@ private struct AdaptiveLabelStyle: LabelStyle {
 /// The collapsed drawer: one bar that opens the log.
 struct CommandLogCollapsedBar: View {
     var model: CommandLogModel
+    /// Opens the panel on the Terminal tab (nil hides the button).
+    var openTerminal: (() -> Void)?
     var expand: () -> Void
 
     var body: some View {
@@ -126,6 +134,13 @@ struct CommandLogCollapsedBar: View {
                         .truncationMode(.middle)
                 }
                 Spacer()
+                if let openTerminal {
+                    Button(action: openTerminal) {
+                        Label("Terminal", systemImage: "terminal")
+                    }
+                    .controlSize(.small)
+                    .help("Open your own shell in the selected repository (⌃`)")
+                }
                 Image(systemName: "chevron.up")
                     .foregroundStyle(.secondary)
             }
@@ -302,6 +317,7 @@ private struct CommandRowView: View {
     var model: CommandLogModel
     var record: CommandRecord
     @State private var isHovering = false
+    @Environment(\.typeIntoTerminal) private var typeIntoTerminal
 
     var body: some View {
         let showsDetails = model.expandedRecords.contains(record.id)
@@ -351,6 +367,9 @@ private struct CommandRowView: View {
             Button("Copy Command") { Pasteboard.copy(record.commandLine) }
             Button("Copy Command with Folder") {
                 Pasteboard.copy("cd \(ShellQuoting.quote(record.directory)) && \(record.commandLine)")
+            }
+            if let typeIntoTerminal {
+                Button("Type into Terminal") { typeIntoTerminal(record.commandLine, record.directory) }
             }
             if !record.stdout.text.isEmpty || !record.stderr.text.isEmpty {
                 Button("Copy Output") { Pasteboard.copy(record.stdout.text + record.stderr.text) }

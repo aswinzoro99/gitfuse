@@ -805,3 +805,135 @@ sheet with a planted Google key, a full push (5 remotes match), and the rejected
 - Performance pass on the real monorepo (needs the owner's path and permission), then decide on fsmonitor/untrackedCache.
 - Branch policy per submodule / follow-the-parent switching, ignored paths (only if the owner wants them).
 - Phase 10 (Developer ID signing, notarization) needs a paid Developer account.
+
+## After Phase 9 — fixes from daily use (2026-11-06)
+
+### Built
+- **Discard All Changes…** (Project menu, ⌥⌘⌫, Changes view only) and a group header right-click "Discard N Changes in
+  <repo>…". They act on what the list shows (filter and sidebar selection applied, collapsed groups included), skip
+  pointer rows, and go through the usual discard sheet. The sheet says when the list was narrowed ("Only files matching
+  “brag-output”…") or pointers were left alone; long command lists scroll instead of being cut at 3 lines. The Trash
+  copy runs off the main thread, with a spinner while it runs. The "Filter files" text now lives on `ProjectSession`.
+- Stage/unstage (checkboxes, Space, hunks) run one after another (`ProjectSession.enqueueIndexWrite`). Two quick
+  clicks used to run two `git add`s at once, and the second failed on `index.lock` (staging ~670 new files took 2.1 s).
+  The Changes header shows a spinner when one takes more than 0.3 s.
+- Git error alerts shorten the command (240 characters) and git's message (800) and point to the Command log, so a
+  command with hundreds of paths can't push the alert off the screen.
+- Toolbar branch label: fixed width, shortened in the middle past 28 characters (full name in the tooltip), with
+  trailing padding; it used to be clipped by the toolbar capsule.
+- Opening a folder from the open panel no longer loops forever in the ownership check (`RepoOpener` walked up an
+  `NSURL`, whose parent of `/` is `/..`); this was the "whole app lags" report.
+
+### Known issues
+- Stage, unstage and discard pass every path as an argument. Tens of thousands of files at once could exceed the
+  argument size limit (about 1 MB); not seen yet.
+
+## Everyday multi-repo flows (2026-11-06)
+
+Asked for after the owner showed their VS Code setup (Source Control per repo, `Subproject commit` diffs, and a team
+extension with Submodule Update / Remote Status / Update Remote (All) / Bump Single / Reset / Pub Get, 78 submodules,
+`.gitmodules` branches like `release/12_nov_2026`). Goal: the same work in GitFuse without the submodule-manager
+feel, every command visible so the owner learns git.
+
+### Built
+- **Sync submodules** (`SubmoduleSyncPlanner`, Project menu ⌃⌘J, ⌘K, banner): each submodule to the commit its parent
+  uses, on its branch where possible (`SubmoduleMove`): fast-forward the `.gitmodules` branch (else the current one),
+  or create it at that commit tracking the remote branch, or switch to a branch already there, else check out the
+  commit detached (what `git submodule update` does). Never moves a branch backwards; leaves alone submodules with new
+  work the parent doesn't use yet, unpushed commits on a different line, or commits on no branch. Fetches only the
+  submodules missing their commit. Detached-but-matching submodules are put back on their branch.
+- **Update submodules to latest** (`SubmoduleUpdatePlanner`, ⌃⌘U, ⌘K, banner): fetch the submodules (8 at a time), then
+  fast-forward each to `origin/<branch it follows>` and stage the new commits in the parents (ready for "Bump …").
+  Leaves alone a submodule on another branch than `.gitmodules` names, or whose branch has local commits.
+- **Set up submodules** (`SubmoduleSetupPlanner`): `git submodule update --init --recursive -- <paths>` per parent, from
+  the uninitialized banner's new Set Up… button, the menu and ⌘K; then the tree is rebuilt.
+- **Pull** now moves submodules with the same `SubmoduleMove` logic. **Actions follow the sidebar selection**: Fetch /
+  Pull / Push (toolbar, menu) say "Pull libs/core"; one repository = only that one (`git pull` inside it); Sync / Update
+  with a submodule selected act on just it (the old "Bump single submodule").
+- **After versions change, run** (Project Settings; default `flutter pub get` when the root has `pubspec.yaml`): the
+  last step of Pull / Sync / Update / a sequence's Pull when something moved, with a checkbox to skip it for one run.
+  Plan steps can now run a non-git program (`ToolCommand`): no shell, the login shell's PATH, recorded in the Command
+  log like git (`GitRunner.executeTool`).
+- **Suggestion banner** above the changes list (status only, no extra git): set up → sync (not at the parent's commit,
+  or detached with a `.gitmodules` branch) → update (behind their upstream); Not Now hides it until it changes.
+- `RepoNode.followBranch` from `.gitmodules` (`Gitmodules.parse`); `CommandExplanation` for merge --ff-only, switch
+  --detach, branch --set-upstream-to, submodule update --init…
+- **Wording**: GitFuse's own jargon replaced with plain sentences using git's words: "pointer"/"recorded"/"stale
+  checkout" → "not in parent yet", "behind parent", "differs from parent", "matches", "N submodules going backwards".
+- **Fixed: every git command leaked its pipes** (retain cycles through the termination/readability handlers and the
+  timeout timer), ~2 file descriptors per command until launching failed with "Bad file descriptor". With 78
+  submodules that happened within minutes (2,600 open pipes). Now ~65 descriptors steady; `ProcessDescriptorTests`.
+- `Scripts/make-many-submodules.sh [dir] [count]`: a parent with N submodules shaped like the owner's monorepo.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Sync when the parent's commit isn't ahead on the submodule's branch | Check it out (on a branch that has it, created from the remote branch if needed; detached only when no branch fits). Owner expected the submodule's branch to follow the parent's |
+| Which branch a submodule follows | `.gitmodules` `branch` (`.` = the parent's branch), else the branch it's on |
+| Update | Fast-forward only, stays on the branch (not detached like `git submodule update --remote`), new commits staged in the parent |
+| `flutter pub get` | Project setting, last plan step when something moved, skippable per run (q2 A) |
+| Scope | Actions follow the sidebar selection (q3); menu bar and the commit sheet's Push… stay project-wide |
+| Real-repo speed | The real monorepo is on the work Mac; measured on the 78-submodule fixture instead (q4) |
+| Folder of separate repos | Not built (owner: scope is where you run it, i.e. the selection) |
+
+### Verified
+- 185 core tests (12 new: Sync on branch / new branch from remote / back on branch, after-update step, Update +
+  staging, leaves other branches alone, Set up, tool steps found/missing, Flutter default, pull scope, descriptors).
+- In the app on fixtures: the banner on pointer-lab, Sync run (behind + missing fetched, diverged left alone), Update
+  run on android-app (design-system fast-forwarded and staged; `flutter pub get` really ran from the login PATH).
+- 78 submodules (`make-many-submodules.sh`): open 0.12 s, full status 0.41 s cold / 0.14 s warm, planning Sync 0.13 s,
+  planning Update 0.31 s, fetching all 78 local remotes 0.67 s (a real network fetch is latency-bound: ~10× faster
+  than one-by-one at 8 in parallel).
+
+### Known issues / next
+- Not measured on the real fyers_app (work Mac). Run there: `GITFUSE_BENCH_REPO=<path> swift test --package-path
+  Packages/GitFuseCore --filter StatusPerformance` (read-only).
+- Switching branches (Branches view) doesn't run Sync or the after-update command yet; the banner suggests Sync.
+- No "discard and reset everything" beyond Discard All Changes… (which also copies to the Trash).
+- Stage/unstage/discard pass every path as an argument (very large selections could exceed the argument limit).
+
+### Manual checklist
+1. `Scripts/make-many-submodules.sh` → open `work/app`: banner "11 submodules aren't on their branch" → Sync… → 11
+   `switch release/12_nov` steps → Sync.
+2. Fetch all → banner "15 submodules have newer commits" → Update… → each `merge --ff-only origin/release/12_nov`, one
+   `git add -- packages/…` in app, `flutter pub get` last (uncheck it) → Update → Changes shows 15 checked submodules.
+3. Select packages/pkg_05 in the sidebar: toolbar reads "Fetch pkg_05 / Pull pkg_05 / Push pkg_05…"; Project menu
+   "Sync packages/pkg_05…".
+4. Project Settings → After versions change: `fvm flutter pub get` → Sync plan shows it last.
+5. `work/android-app-uninit` → the overview's Set Up… → plan → Set Up → the sidebar shows the submodules.
+
+## Built-in terminal (2026-11-07)
+
+Owner: "can I run my own terminal inside GitFuse, like VS Code" → chose A (real terminal) + C (Open in Terminal),
+approving SwiftTerm.
+
+### Built
+- **Terminal tab** in the bottom panel ("Command log | Terminal" switch; ⌃` show/hide, ⌃⇧` new terminal, a Terminal
+  button on the collapsed bar). Tabs of the owner's own login shell (`TerminalLaunch`: account shell as `-zsh`, the
+  login environment GitFuse resolved, `TERM=xterm-256color`, `TERM_PROGRAM=GitFuse`) started in the sidebar's selected
+  repository folder. Shells keep running while the panel shows the Command log or is collapsed; closing a tab or the
+  project ends them; an exited shell offers Restart / Close. SF Mono, system colours, follows light/dark.
+- **Type into Terminal** (right-click a command in a plan card or the Command log): types it at the prompt of a
+  terminal in the folder it runs from (a new one if needed), without pressing Return, so the owner runs it themselves.
+- **Open in Terminal / iTerm / Ghostty…** (⌥⌘T, the panel's header): opens the selected repository in the app chosen
+  in Settings › General (installed ones only; default Terminal).
+- SwiftTerm 1.11.2 via the Xcode project (`XCRemoteSwiftPackageReference`, exact version); `Package.resolved` is in
+  `GitFuse.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Terminal engine | SwiftTerm 1.11.2 (1.12+ need the Metal Toolchain, 1.19+ a build plugin needing "Trust & Enable") |
+| What runs in it | The owner's commands: no plan cards, not in the Command log (like VS Code); GitFuse sees the effects through FSEvents |
+| Shell | Login shell from the account (dscl), started as a login shell in the selected repository |
+| Typing commands in | Never presses Return |
+
+### Verified
+- In a test copy: the shell starts in the project folder as the login zsh with Flutter on PATH; `git status`, coloured
+  `git log --graph` and the prompt render (terminal view rendered to an image; window snapshots don't capture it);
+  155×18 cells for the panel size; no shells left after quitting. 187 core tests (TerminalLaunch).
+
+### Known issues
+- The window snapshot recorder doesn't capture the terminal's drawing (`GITFUSE_DEBUG_TERMINAL` also writes
+  `terminal.png` and the visible text next to the snapshots).
+- GitFuse menu shortcuts (⌘K, ⌃⌘…) win over the terminal's own key bindings, as in VS Code.

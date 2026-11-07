@@ -16,6 +16,7 @@ struct ChangesWorkspace: View {
     var body: some View {
         VStack(spacing: 0) {
             OperationBanner(session: session)
+            SubmoduleSuggestionBanner(session: session)
             split
         }
     }
@@ -51,12 +52,14 @@ struct ChangesWorkspace: View {
             session.setStaged([row], staged: true)
         }
         .task {
-            // GITFUSE_DEBUG_SHOW_DISCARD=<project>: opens the discard sheet for every file (it doesn't confirm it).
-            guard ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SHOW_DISCARD"] == session.name else { return }
+            // GITFUSE_DEBUG_SHOW_DISCARD=<project>[:<filter>]: types the filter, then opens the Discard All Changes…
+            // sheet for what the list shows (it doesn't confirm it).
+            let spec = (ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SHOW_DISCARD"] ?? "")
+                .split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard spec.first == session.name else { return }
+            if spec.count == 2 { session.changesFilter = spec[1] }
             for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
-            guard let snapshot = session.status else { return }
-            let rows = ChangeSections.build(snapshot, rootName: session.name, selection: nil, filter: "").flatMap(\.rows)
-            if let (plan, items) = session.discardPlan(for: rows) { session.discardRequest = DiscardRequest(plan: plan, items: items) }
+            session.requestDiscardAll()
         }
         .task {
             // GITFUSE_DEBUG_COMMIT=<project>:<message> types the message and opens the plan. With
@@ -83,11 +86,13 @@ struct ChangesWorkspace: View {
             await flow.run()
         }
         .task {
-            // GITFUSE_DEBUG_SYNC=<project>:pull|push[:run] opens Pull all / Push (and presses Pull / Push / Push anyway).
+            // GITFUSE_DEBUG_SYNC=<project>:pull|push|sync|update|setup[:run] opens that sheet for the sidebar selection
+            // (and presses its run button).
             let parts = (ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SYNC"] ?? "").split(separator: ":").map(String.init)
             guard parts.count >= 2, parts[0] == session.name else { return }
             for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
-            session.beginSync(parts[1] == "pull" ? .pull : .push)
+            let kinds: [String: SyncFlow.Kind] = ["pull": .pull, "push": .push, "sync": .sync, "update": .update, "setup": .setUp]
+            session.beginSync(kinds[parts[1]] ?? .push)
             guard parts.count == 3, parts[2] == "run", let flow = session.syncFlow else { return }
             for _ in 0..<100 where flow.phase != .review { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .seconds(2))

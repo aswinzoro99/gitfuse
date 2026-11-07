@@ -170,13 +170,20 @@ public enum Fetcher {
 /// "Pull all": fast-forward each repository to what it should be, never discarding anything.
 ///
 /// The root fast-forwards to its upstream (`merge --ff-only @{upstream}`, after Fetch all). Every submodule then moves to
-/// exactly the commit its (updated) parent records, but only forward: `merge --ff-only <commit>` on a branch, or
-/// `switch --detach <commit>` when detached. A repository with local commits the target doesn't have is left alone
-/// (and said so); git itself refuses if a move would overwrite local changes.
+/// the commit its (updated) parent records, the way Sync does it (`SubmoduleMove`): forward on its branch where
+/// possible, never a branch backwards, and a submodule with new work the parent doesn't record is left alone (and said
+/// so); git itself refuses if a move would overwrite local changes.
+///
+/// With `only`, just that repository pulls from its own upstream, like `git pull` inside it: the root without moving
+/// its submodules, or one submodule's branch.
 public enum PullPlanner {
-    /// - Parameter settings: Submodules left alone in Project settings aren't pulled or moved.
+    /// - Parameters:
+    ///   - settings: Submodules left alone in Project settings aren't pulled or moved.
+    ///   - only: Pull just this repository (sidebar selection); nil for everything.
+    ///   - afterUpdate: Run as the last step when something moves (Project Settings, e.g. `flutter pub get`).
     public static func draft(_ snapshot: ProjectStatusSnapshot, runner: GitRunner, action: ActionContext,
-                             rootName: String, settings: ProjectSettings = ProjectSettings()) async -> SyncDraft {
+                             rootName: String, settings: ProjectSettings = ProjectSettings(), only: String? = nil,
+                             afterUpdate: ToolCommand? = nil) async -> SyncDraft {
         let graph = snapshot.graph
         let reader = GitReader(runner: runner, root: graph.root, action: action)
         let name = { (path: String) in path.isEmpty ? rootName : path }
@@ -185,65 +192,86 @@ public enum PullPlanner {
         /// Repository → the commit it will be at after the plan (its current HEAD when it doesn't move).
         var targets: [String: String] = [:]
 
-        for node in graph.depthFirst {
-            if settings.isLeftAlone(node.path) { continue }
-            guard node.isInitialized else {
-                checks.append(SyncCheck(kind: .notInitialized(repository: node.path), level: .warning,
-                                        title: "\(node.path) isn't initialized",
-                                        detail: "GitFuse leaves it alone. Initialize it in Terminal: git submodule update --init -- \(node.pathInParent)"))
-                continue
+        if let only {
+            if let node = graph[only], node.isInitialized, let status = snapshot.statuses[only] {
+                await ownUpstream(node, status, name: name(only), reader: reader, checks: &checks, stages: &stages)
             }
-            guard let status = snapshot.statuses[node.path], let head = status.headCommit else { continue }
-            var target = head
-            if let parentPath = node.parentPath, let parentTarget = targets[parentPath] {
-                // A submodule follows what its parent will record.
-                let recorded = await reader.gitlinks(parentPath, revision: parentTarget, paths: [node.pathInParent])[node.pathInParent]
-                if let recorded, recorded != head {
-                    if !(await reader.hasCommit(node.path, recorded)) {
-                        checks.append(SyncCheck(kind: .fetchFailed(repository: node.path), level: .warning,
-                                                title: "\(node.path) doesn't have the commit \(name(parentPath)) records",
-                                                detail: "Fetch it (Fetch all) and pull again; GitFuse leaves it where it is for now."))
-                    } else if await reader.isAncestor(node.path, head, recorded) == true {
-                        target = recorded
-                        let short = String(recorded.prefix(7))
-                        let arguments = status.isDetached ? ["switch", "--detach", recorded] : ["merge", "--ff-only", recorded]
-                        stages.append(PlanStage(repository: node.path, summary: "Move to \(short), the commit \(name(parentPath)) records", steps: [
-                            PlanStep(repository: node.path, arguments: arguments,
-                                     explanation: "Fast-forward \(node.path) to \(short), the commit \(name(parentPath)) records. Nothing local is lost."),
-                        ]))
-                    } else {
-                        checks.append(SyncCheck(kind: .localCommitsKept(repository: node.path), level: .warning,
-                                                title: "\(node.path) has commits \(name(parentPath)) doesn't record",
-                                                detail: "GitFuse won't move it backwards or merge for you. It stays where it is; record or push those commits."))
-                    }
-                } else if let behind = status.behind, behind > 0 {
-                    checks.append(SyncCheck(kind: .newerThanRecorded(repository: node.path), level: .passed,
-                                            title: "\(status.upstream ?? "Its upstream") has \(behind) newer commit\(behind == 1 ? "" : "s") in \(node.path)",
-                                            detail: "\(name(parentPath)) doesn't record them yet, so pulling the parent leaves \(node.path) at the commit it records."))
+        } else {
+            for node in graph.depthFirst {
+                if settings.isLeftAlone(node.path) { continue }
+                guard node.isInitialized else {
+                    checks.append(SyncCheck(kind: .notInitialized(repository: node.path), level: .warning,
+                                            title: "\(node.path) isn't set up yet",
+                                            detail: "GitFuse leaves it alone. Set it up with Project › Set Up Submodules…"))
+                    continue
                 }
-            } else if node.isRoot || node.parentPath.flatMap({ targets[$0] }) == nil {
-                // The root (or a repo opened on its own): its own upstream.
-                if let behind = status.behind, behind > 0 {
-                    if (status.ahead ?? 0) > 0 {
-                        checks.append(SyncCheck(kind: .cannotFastForward(repository: node.path), level: .warning,
-                                                title: "\(name(node.path)) and \(status.upstream ?? "its upstream") have both moved on",
-                                                detail: "It has \(status.ahead ?? 0) local and \(behind) incoming commits, so it can't fast-forward. Merge or rebase it (Branches)."))
-                    } else if let upstreamCommit = await reader.text(node.path, ["rev-parse", "--verify", "@{upstream}"]) {
+                guard let status = snapshot.statuses[node.path], let head = status.headCommit else { continue }
+                var target = head
+                if let parentPath = node.parentPath, let parentTarget = targets[parentPath] {
+                    // A submodule follows what its parent will record.
+                    let recorded = await reader.gitlinks(parentPath, revision: parentTarget, paths: [node.pathInParent])[node.pathInParent]
+                    if let recorded, recorded != head {
+                        let follow = await reader.followBranches(of: parentPath, revision: parentTarget,
+                                                                 parentBranch: snapshot.statuses[parentPath]?.branch)[node.path]
+                        switch await SubmoduleMove.plan(submodule: node.path, parentName: name(parentPath), target: recorded,
+                                                        status: status, follow: follow, attachWhenInPlace: false, reader: reader) {
+                        case .inPlace:
+                            break
+                        case .moves(let stage, let note):
+                            stages.append(stage)
+                            target = recorded
+                            if let note { checks.append(note) }
+                        case .leftAlone(let check):
+                            checks.append(check)
+                        }
+                    } else if let behind = status.behind, behind > 0 {
+                        checks.append(SyncCheck(kind: .newerThanRecorded(repository: node.path), level: .passed,
+                                                title: "\(status.upstream ?? "Its upstream") has \(behind) newer commit\(behind == 1 ? "" : "s") in \(node.path)",
+                                                detail: "\(name(parentPath)) doesn't use them yet, so pulling leaves \(node.path) at the commit \(name(parentPath)) uses. Update Submodules brings them in."))
+                    }
+                } else if node.isRoot || node.parentPath.flatMap({ targets[$0] }) == nil {
+                    // The root (or a repo opened on its own): its own upstream.
+                    if let upstreamCommit = await ownUpstream(node, status, name: name(node.path), reader: reader,
+                                                              checks: &checks, stages: &stages) {
                         target = upstreamCommit
-                        stages.append(PlanStage(repository: node.path, summary: "Fast-forward to \(status.upstream ?? "upstream")", steps: [
-                            PlanStep(repository: node.path, arguments: ["merge", "--ff-only", "@{upstream}"],
-                                     explanation: "Bring in the \(behind) commit\(behind == 1 ? "" : "s") Fetch all downloaded from \(status.upstream ?? "upstream"). Fast-forward only: nothing local is rewritten."),
-                        ]))
                     }
                 }
+                targets[node.path] = target
             }
-            targets[node.path] = target
         }
         if stages.isEmpty {
             checks.append(SyncCheck(kind: .nothingToDo, level: .passed, title: "Everything is up to date",
-                                    detail: "No repository is behind what it should be."))
+                                    detail: only == nil ? "No repository is behind what it should be." : "\(name(only!)) isn't behind its upstream."))
+        } else if let afterUpdate {
+            stages.append(afterUpdateStage(afterUpdate, rootName: rootName))
         }
-        return SyncDraft(plan: Plan(title: "Pull all", projectRoot: graph.root, stages: stages), checks: checks)
+        let title = only.map { "Pull \(name($0))" } ?? "Pull all"
+        return SyncDraft(plan: Plan(title: title, projectRoot: graph.root, stages: stages), checks: checks)
+    }
+
+    /// Fast-forwards a repository to its own upstream. Returns the commit it moves to.
+    @discardableResult
+    private static func ownUpstream(_ node: RepoNode, _ status: RepoStatus, name: String, reader: GitReader,
+                                    checks: inout [SyncCheck], stages: inout [PlanStage]) async -> String? {
+        guard let behind = status.behind, behind > 0 else {
+            if status.branch != nil, status.upstream == nil {
+                checks.append(SyncCheck(kind: .behindUpstream(repository: node.path), level: .passed,
+                                        title: "\(name) has no upstream branch", detail: "Nothing to pull for \(status.branch!) until it's pushed or tracks a remote branch."))
+            }
+            return nil
+        }
+        if (status.ahead ?? 0) > 0 {
+            checks.append(SyncCheck(kind: .cannotFastForward(repository: node.path), level: .warning,
+                                    title: "\(name) and \(status.upstream ?? "its upstream") have both moved on",
+                                    detail: "It has \(status.ahead ?? 0) local and \(behind) incoming commits, so it can't fast-forward. Merge or rebase it (Branches)."))
+            return nil
+        }
+        guard let upstreamCommit = await reader.text(node.path, ["rev-parse", "--verify", "@{upstream}"]) else { return nil }
+        stages.append(PlanStage(repository: node.path, summary: "Fast-forward to \(status.upstream ?? "upstream")", steps: [
+            PlanStep(repository: node.path, arguments: ["merge", "--ff-only", "@{upstream}"],
+                     explanation: "Bring in the \(behind) commit\(behind == 1 ? "" : "s") fetched from \(status.upstream ?? "upstream"). Fast-forward only: nothing local is rewritten."),
+        ]))
+        return upstreamCommit
     }
 }
 
@@ -310,8 +338,10 @@ public enum PushPlanner {
 
     /// - Parameter notSecrets: Findings the owner marked "not a secret" (repository + path + line).
     /// - Parameter settings: Submodules left alone aren't pushed; the large-file warning limit.
+    /// - Parameter only: Push just this repository (sidebar selection); its submodule checks still apply.
     public static func draft(_ snapshot: ProjectStatusSnapshot, runner: GitRunner, action: ActionContext, rootName: String,
-                             notSecrets: Set<SyncCheck.Kind> = [], settings: ProjectSettings = ProjectSettings()) async -> SyncDraft {
+                             notSecrets: Set<SyncCheck.Kind> = [], settings: ProjectSettings = ProjectSettings(),
+                             only: String? = nil) async -> SyncDraft {
         let warnSize = settings.largeFileWarningBytes
         let graph = snapshot.graph
         let reader = GitReader(runner: runner, root: graph.root, action: action)
@@ -321,7 +351,7 @@ public enum PushPlanner {
         var pushes: [(node: RepoNode, target: BranchTarget, branch: String)] = []
 
         // 1. Which repositories have something to push.
-        for node in graph.initialized where !settings.isLeftAlone(node.path) {
+        for node in graph.initialized where !settings.isLeftAlone(node.path) && (only == nil || node.path == only) {
             guard let status = snapshot.statuses[node.path], status.headCommit != nil else { continue }
             guard let branch = status.branch else {
                 // Detached: only a problem if its parent records a commit that isn't on the remote.
@@ -382,7 +412,7 @@ public enum PushPlanner {
         }
         for node in graph.initialized where snapshot.statuses[node.path]?.isDetached == true && pushed.contains(node.parentPath ?? "\u{0}") {
             checks.append(SyncCheck(kind: .detachedHead(repository: node.path), level: .warning,
-                                    title: "\(node.path) is on a detached HEAD", detail: "It isn't pushed; its parent's pointer is checked above."))
+                                    title: "\(node.path) is on a detached HEAD", detail: "It isn't pushed; the commit its parent uses is checked above."))
         }
 
         // 3. Outgoing content: secrets, large files, the summary.
@@ -461,7 +491,7 @@ public enum PushPlanner {
                                         detail: "\(stages.count - 1) repositories push before \(name(sorted.last!.node.path))."))
             }
             if !checks.contains(where: { if case .pointerBackwards = $0.kind { true } else { false } }) {
-                checks.append(SyncCheck(kind: .noBackwardsPointers, level: .passed, title: "No pointer moves backwards",
+                checks.append(SyncCheck(kind: .noBackwardsPointers, level: .passed, title: "No submodule goes backwards",
                                         detail: "Every recorded submodule is at or ahead of what the remote parent records."))
             }
             if !checks.contains(where: { if case .detachedHead = $0.kind { true } else { false } }) {

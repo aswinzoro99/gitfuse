@@ -16,14 +16,21 @@ enum Alerts {
         return alert.runModal()
     }
 
-    /// A git command failed: what GitFuse tried, and git's own message.
+    /// A git command failed: what GitFuse tried, and git's own message. Both are shortened so a command with
+    /// hundreds of paths can't grow the alert past the screen; the Command log has them in full.
     static func showGitError(title: String, error: GitCommandError) async {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = title
-        alert.informativeText = error.commandLine.isEmpty
-            ? error.message
-            : "git said: \(error.message)\n\n$ \(error.commandLine)"
+        let message = error.message(limit: 800)
+        if error.commandLine.isEmpty {
+            alert.informativeText = message.text
+        } else {
+            let command = error.commandLine(limit: 240)
+            var text = "git said: \(message.text)\n\n$ \(command.text)"
+            if command.isShortened || message.isShortened { text += "\n\nThe full command and output are in the Command log." }
+            alert.informativeText = text
+        }
         await show(alert)
     }
 

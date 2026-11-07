@@ -426,7 +426,7 @@ private struct FirstLaunchView: View {
             FeatureCard(icon: "checkmark.shield", title: "Guard rails for the usual mistakes",
                         text: "Caught before they happen, with a fix offered right there.") {
                 FlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(["Detached HEAD", "Parent pushed too early", "Forgotten submodule", "Pointer moved back"], id: \.self) {
+                    ForEach(["Detached HEAD", "Parent pushed too early", "Forgotten submodule", "Submodule moved back"], id: \.self) {
                         Chip(text: $0, tint: .orange)
                     }
                     Chip(text: "Undo snapshots", tint: .green)

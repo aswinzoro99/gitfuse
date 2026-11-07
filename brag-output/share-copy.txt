@@ -1,0 +1,1 @@
+1 feature, 5 repos, 11 git commands, and one push in the wrong order. GitFuse is a Mac Git client for monorepos full of submodules: write one "What did you change?" and it commits every submodule deepest-first, records the new pointers in the parent, and pushes children before the parent. Every git command is shown before it runs. Coming soon.

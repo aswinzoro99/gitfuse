@@ -63,6 +63,11 @@ struct ProjectSettingsSheet: View {
                     }
                     Text("Files over 100 MB always block a push: most remotes reject them.")
                         .font(.caption).foregroundStyle(.secondary)
+                    TextField("After versions change, run", text: afterUpdateCommand, prompt: Text("Nothing"))
+                        .font(.callout.monospaced())
+                    Text("The last step of Pull, Sync and Update when repositories moved to other commits, run in \(session.name) "
+                         + "with your login shell's PATH (no shell, so no pipes or &&). You can turn it off for one run in its plan. Empty = nothing.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(4)
             } label: {
@@ -107,6 +112,15 @@ struct ProjectSettingsSheet: View {
             guard let runner = session.appModelRunner else { return }
             staleUndoPoints = await UndoPlanner.staleSnapshots(session.graph?.initialized.map(\.path) ?? [], root: session.root, runner: runner,
                                                                action: ActionContext(.background("Count undo points"), recorder: session.log))
+        }
+    }
+
+    /// The set command, or the project's default (`flutter pub get` in a Flutter project) until one is set.
+    private var afterUpdateCommand: Binding<String> {
+        Binding {
+            session.settings.afterUpdateCommand ?? session.settings.afterUpdateTool(projectRoot: session.root)?.commandLine ?? ""
+        } set: { text in
+            session.settings.afterUpdateCommand = text.trimmingCharacters(in: .whitespaces)
         }
     }
 

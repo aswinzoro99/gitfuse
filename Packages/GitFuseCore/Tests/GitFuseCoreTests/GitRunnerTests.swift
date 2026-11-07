@@ -255,3 +255,28 @@ import Testing
         #expect(GitRunner.repositoryLabel(arguments: ["-c", "a=b", "-C", "/x/y/icons", "log"], directory: root) == "icons")
     }
 }
+
+/// Every command's pipes are closed once it finishes. They used to leak (a retain cycle through the termination
+/// handler), so a project with ~80 submodules ran out of file descriptors and git stopped launching.
+@Suite struct ProcessDescriptorTests {
+    private func openDescriptors() -> Int {
+        (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? 0
+    }
+
+    @Test func manyCommandsLeaveNoPipesOpen() async throws {
+        let runner = GitRunner(installation: testInstallation())
+        let sink = RecordingSink()
+        // Warm up (lazily opened files, the limiter) before counting.
+        _ = try await runner.run(["--version"], in: FileManager.default.temporaryDirectory, action: sink.context())
+        try await Task.sleep(for: .milliseconds(200))
+        let before = openDescriptors()
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<200 {
+                group.addTask { _ = try? await runner.run(["--version"], in: FileManager.default.temporaryDirectory, action: sink.context()) }
+            }
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        let after = openDescriptors()
+        #expect(after - before < 20, "open descriptors went from \(before) to \(after)")
+    }
+}

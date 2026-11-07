@@ -54,7 +54,9 @@ It is built for the owner's personal daily use first; monetization and public re
 - Distribution: Developer ID, outside the Mac App Store (Phase 10). Until then the app is signed locally
   ("Sign to Run Locally", no team). **App Sandbox OFF** (the sandbox breaks access to `~/.ssh`, git config,
   and calling the git binary). **Hardened Runtime ON** (needed for notarization later).
-- No third-party dependencies (runtime or build tooling) without asking first.
+- No third-party dependencies (runtime or build tooling) without asking first. Approved so far: **SwiftTerm**
+  (MIT, pinned to exactly 1.11.2: newer releases need the Metal Toolchain or a build plugin) for the built-in terminal
+  only; it lives in the app target, never in GitFuseCore.
 
 ## Build & test commands
 
@@ -62,14 +64,15 @@ It is built for the owner's personal daily use first; monetization and public re
 - App build: `xcodebuild -project GitFuse.xcodeproj -scheme GitFuse -configuration Debug -derivedDataPath build build`
 - All tests through the Xcode scheme: `xcodebuild -project GitFuse.xcodeproj -scheme GitFuse -derivedDataPath build test`
 - Fixtures: `Scripts/make-fixtures.sh [dir]` (default `$TMPDIR/gitfuse-fixtures`); the working repo is
-  `<dir>/work/android-app`.
+  `<dir>/work/android-app`. Speed tests at the owner's scale: `Scripts/make-many-submodules.sh [dir] [count=78]`
+  (`<dir>/work/app`, packages on `release/12_nov` named in `.gitmodules`).
 - Looking at the UI without screen-recording permission (Debug builds, `GitFuse/App/DebugHarness.swift`):
   `open -n --env CFFIXED_USER_HOME=<scratch>/home --env GITFUSE_SNAPSHOT_DIR=<scratch>/shots
   [--env GITFUSE_DEBUG_OPEN=<path>[:+<path>]] [--env GITFUSE_DEBUG_SHOW_SWITCHER=<project>]
-  [--env GITFUSE_DEBUG_SELECT=<project>:<repo path>] [--env GITFUSE_DEBUG_HIDE_LOG=1]
+  [--env GITFUSE_DEBUG_SELECT=<project>:<repo path>] [--env GITFUSE_DEBUG_HIDE_LOG=1] [--env GITFUSE_DEBUG_TERMINAL=<command>]
   [--env GITFUSE_DEBUG_SELECT_CHANGE=<project>:<repo>:<file or pointer/<path>> [--env GITFUSE_DEBUG_STAGE_SELECTED=1]]
-  [--env GITFUSE_DEBUG_SHOW_DISCARD=<project>] [--env GITFUSE_DEBUG_COMMIT=<project>:<message> [--env GITFUSE_DEBUG_COMMIT_RUN=<branch>]]
-  [--env GITFUSE_DEBUG_SYNC=<project>:pull|push[:run]] [--env GITFUSE_DEBUG_MODE=changes|history|branches|sequences]
+  [--env GITFUSE_DEBUG_SHOW_DISCARD=<project>[:<filter>]] [--env GITFUSE_DEBUG_COMMIT=<project>:<message> [--env GITFUSE_DEBUG_COMMIT_RUN=<branch>]]
+  [--env GITFUSE_DEBUG_SYNC=<project>:pull|push|sync|update|setup[:run]] [--env GITFUSE_DEBUG_MODE=changes|history|branches|sequences]
   [--env GITFUSE_DEBUG_HISTORY_SELECT=<n>] [--env GITFUSE_DEBUG_BRANCH_MERGE=<branch>]
   [--env GITFUSE_DEBUG_MENU_BAR=1 (hosts the menu bar popover in a window)] [--env GITFUSE_DEBUG_QUICK_RUN=<project>] [--env GITFUSE_DEBUG_UNDO=<project>] [--env GITFUSE_DEBUG_SETTINGS=1] [--env GITFUSE_DEBUG_PROJECT_SETTINGS=<project>] [--env GITFUSE_DEBUG_SEQUENCE=<project>:<sequence>[:<var>=<value>][:run]]
   build/Build/Products/Debug/GitFuse.app --args -ApplePersistenceIgnoreState YES [-didCompleteFirstLaunch NO]`.
@@ -160,6 +163,9 @@ It is built for the owner's personal daily use first; monetization and public re
   shown next to pointer health (a detached submodule can match its pointer exactly).
 - **Plan:** an ordered list of steps; each step = repo + argv list + plain-English explanation + risk level.
 - **Cascade commit:** commit selected submodules deepest-first, then commit the parent with updated pointers.
+- **Sync submodules:** put each submodule at the commit its parent records, on its branch where possible
+  (`git submodule update`, done carefully). **Update submodules:** move each to the newest commit of the branch it
+  follows (`.gitmodules` `branch`) and stage that in the parent. The UI says "the commit its parent uses", not "pointer".
 - **Sequence:** a saved, named list of steps (git commands, GitFuse actions, pauses) the owner can re-run;
   it runs through the same Plan engine.
 

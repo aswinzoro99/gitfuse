@@ -44,6 +44,18 @@ struct StatusPerformanceTests {
             await engine.waitUntilIdle()
         }
 
+        // Planning Sync and Update is read-only too (no fetch here): what pressing Sync… / Update… costs before the plan shows.
+        let snapshotForPlans = await engine.current
+        var syncSteps = 0, updateSteps = 0
+        let sync = await measure(clock) {
+            syncSteps = await SubmoduleSyncPlanner.draft(snapshotForPlans, runner: runner, action: sink.context("sync plan"),
+                                                         rootName: "app").plan.steps.count
+        }
+        let update = await measure(clock) {
+            updateSteps = await SubmoduleUpdatePlanner.draft(snapshotForPlans, runner: runner, action: sink.context("update plan"),
+                                                             rootName: "app").plan.steps.count
+        }
+
         let records = await sink.records
         func summary(_ title: String) -> String {
             let group = records.filter { $0.action.title == title }
@@ -59,6 +71,8 @@ struct StatusPerformanceTests {
               warm full refresh:    \(warm)  \(summary("warm"))
               one submodule:        \(one)  \(summary("one"))
               root only:            \(root)  \(summary("root"))
+              plan Sync:            \(sync)  \(summary("sync plan")) → \(syncSteps) steps
+              plan Update:          \(update)  \(summary("update plan")) → \(updateSteps) steps
               changed paths: \(snapshot.health.changedPaths), failures: \(snapshot.failures.count)
             """)
         #expect(records.allSatisfy { $0.commandClass == .readOnly })

@@ -112,14 +112,17 @@ private final class ProcessController: @unchecked Sendable {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
-        stdoutPipe.fileHandleForReading.readabilityHandler = { [self] handle in
-            received(handle.availableData, on: .stdout)
+        // Weak: the handlers are stored on the process and the pipes, which this controller owns. A strong capture
+        // is a retain cycle, so the pipes were never freed and every command leaked their file descriptors (with
+        // ~80 repositories, thousands within minutes, until launching git failed with "Bad file descriptor").
+        stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            self?.received(handle.availableData, on: .stdout)
         }
-        stderrPipe.fileHandleForReading.readabilityHandler = { [self] handle in
-            received(handle.availableData, on: .stderr)
+        stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            self?.received(handle.availableData, on: .stderr)
         }
-        process.terminationHandler = { [self] process in
-            exited(status: process.terminationStatus, reason: process.terminationReason)
+        process.terminationHandler = { [weak self] process in
+            self?.exited(status: process.terminationStatus, reason: process.terminationReason)
         }
 
         var launchInstant = clock.now
@@ -141,8 +144,9 @@ private final class ProcessController: @unchecked Sendable {
             }
             if stopPending { sendTerminate() }
             if let timeout = spec.timeout {
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout.timeInterval) { [self] in
-                    stop(.timedOut)
+                // Weak: a finished command mustn't stay in memory (with its pipes) until its timeout passes.
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout.timeInterval) { [weak self] in
+                    self?.stop(.timedOut)
                 }
             }
         }
@@ -177,7 +181,8 @@ private final class ProcessController: @unchecked Sendable {
         let pid = state.withLock { $0.exitStatus == nil ? $0.pid : 0 }
         guard pid > 0 else { return }
         kill(pid, SIGTERM)
-        DispatchQueue.global().asyncAfter(deadline: .now() + spec.terminationGrace.timeInterval) { [self] in
+        DispatchQueue.global().asyncAfter(deadline: .now() + spec.terminationGrace.timeInterval) { [weak self] in
+            guard let self else { return }
             let pid = state.withLock { state -> pid_t in
                 guard state.exitStatus == nil else { return 0 }
                 state.forceKilled = true
@@ -212,10 +217,12 @@ private final class ProcessController: @unchecked Sendable {
             state.exitInstant = clock.now
             state.exitStatus = reason == .exit ? .exited(status) : .signaled(status)
         }
+        process.terminationHandler = nil
         finishIfDone()
-        DispatchQueue.global().asyncAfter(deadline: .now() + spec.drainTimeout.timeInterval) { [self] in
-            closePipes()
-            finishIfDone()
+        // Weak: only needed while `run` still waits (it keeps the controller alive); a finished command is freed now.
+        DispatchQueue.global().asyncAfter(deadline: .now() + spec.drainTimeout.timeInterval) { [weak self] in
+            self?.closePipes()
+            self?.finishIfDone()
         }
     }
 

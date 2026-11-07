@@ -100,18 +100,20 @@ public struct RepoOpener: Sendable {
 
     /// git refuses repositories owned by another user (`safe.directory`). Looks for the nearest `.git` above the
     /// folder and compares its owner with the current user.
-    private static func repositoryIsOwnedByAnotherUser(startingAt folder: URL) -> Bool {
-        var current = folder
-        while true {
-            let candidate = current.appending(path: ".git")
-            if FileManager.default.fileExists(atPath: candidate.path) {
-                let owner = (try? FileManager.default.attributesOfItem(atPath: current.path))?[.ownerAccountID] as? NSNumber
+    ///
+    /// Walks the path's components (not `URL.deletingLastPathComponent()`, which turns `/` into `/..` and never
+    /// stops), so a folder outside any repository ends at `/`.
+    static func repositoryIsOwnedByAnotherUser(startingAt folder: URL) -> Bool {
+        var components = folder.standardizedFileURL.pathComponents
+        while !components.isEmpty {
+            let directory = NSString.path(withComponents: components)
+            if FileManager.default.fileExists(atPath: (directory as NSString).appendingPathComponent(".git")) {
+                let owner = (try? FileManager.default.attributesOfItem(atPath: directory))?[.ownerAccountID] as? NSNumber
                 return owner.map { $0.uint32Value != getuid() } ?? false
             }
-            let parent = current.deletingLastPathComponent()
-            if parent.path == current.path { return false }
-            current = parent
+            components.removeLast()
         }
+        return false
     }
 }
 

@@ -162,7 +162,7 @@ private struct RepoRow: View {
             if node.isRoot {
                 let toRecord = snapshot.childrenToRecord(of: "")
                 if !toRecord.isEmpty {
-                    Label("\(toRecord.count) to record", systemImage: "arrow.up.circle")
+                    Label("\(toRecord.count) not in parent yet", systemImage: "arrow.up.circle")
                         .labelStyle(TightLabelStyle())
                         .foregroundStyle(.orange)
                         .fixedSize()
@@ -218,7 +218,7 @@ private struct SidebarFooter: View {
                 withAnimation(.snappy(duration: 0.2)) { showsLegend.toggle() }
             } label: {
                 HStack(spacing: 4) {
-                    Text("Pointer health")
+                    Text("Submodule status")
                         .font(.caption.weight(.semibold))
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.bold))
@@ -229,7 +229,7 @@ private struct SidebarFooter: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(showsLegend ? "Hide pointer health legend" : "Show pointer health legend")
+            .accessibilityLabel(showsLegend ? "Hide submodule status legend" : "Show submodule status legend")
             if showsLegend {
                 ForEach(legendStates, id: \.self) { health in
                     Label {

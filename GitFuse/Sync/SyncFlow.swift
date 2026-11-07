@@ -2,13 +2,19 @@ import Foundation
 import GitFuseCore
 import Observation
 
-/// Pull all or Push…: fetches/checks first, shows the checks and the order, runs the plan, and (for a rejected push)
-/// explains why and offers a fix plan.
+/// Pull, Push…, Sync / Update / Set up submodules: fetches/checks first, shows the checks and the order, runs the plan,
+/// and (for a rejected push) explains why and offers a fix plan. Acts on the sidebar selection (`scope`).
 @MainActor @Observable
 final class SyncFlow: Identifiable {
     enum Kind {
         case pull
         case push
+        /// Every submodule at the commit its parent uses, on its branch (`git submodule update`, done carefully).
+        case sync
+        /// Every submodule to the newest commit of the branch it follows, staged in its parent.
+        case update
+        /// Submodules that were never downloaded (`git submodule update --init`).
+        case setUp
     }
 
     enum Phase: Equatable {
@@ -21,6 +27,11 @@ final class SyncFlow: Identifiable {
 
     let id = UUID()
     let kind: Kind
+    /// The repository the action is limited to (sidebar selection); nil for the whole project.
+    let scope: String?
+    /// Run the project's "after versions change" command (e.g. flutter pub get) at the end; the owner can turn it off
+    /// for this run.
+    var runsAfterUpdate = true
     private(set) var phase: Phase
     private(set) var draft: SyncDraft?
     private(set) var execution: PlanRunController?
@@ -37,33 +48,92 @@ final class SyncFlow: Identifiable {
 
     @ObservationIgnored private var undoPoint: UndoPoint?
 
-    init(session: ProjectSession, kind: Kind) {
+    init(session: ProjectSession, kind: Kind, scope: String?) {
         self.session = session
         self.kind = kind
-        phase = .preparing(kind == .pull ? "Fetching every repository…" : "Checking what would be pushed…")
+        self.scope = scope
+        phase = .preparing("Getting ready…")
     }
 
-    var title: String { kind == .pull ? "Pull all" : "Push" }
+    /// The scope's display name ("android-app", "libs/core"), nil for the whole project.
+    var scopeName: String? { scope.map { $0.isEmpty ? (session?.name ?? "") : $0 } }
+
+    /// The plan's last step runs the project's after-update command.
+    var hasAfterUpdateStep: Bool { draft?.plan.steps.contains { $0.tool != nil } ?? false }
+
+    /// The plan as it will run (without the after-update step when the owner turned it off).
+    var runnablePlan: Plan? {
+        guard var plan = draft?.plan else { return nil }
+        if !runsAfterUpdate { plan.stages.removeAll { stage in stage.steps.contains { $0.tool != nil } } }
+        return plan
+    }
 
     func prepare() async {
         guard let session, let runner = session.appModelRunner else { return }
-        if kind == .pull {
-            phase = .preparing("Fetching every repository…")
-            await session.fetchAll(title: "Fetch all (before pulling)")
+        switch kind {
+        case .pull:
+            phase = .preparing(scope == nil ? "Fetching every repository…" : "Fetching \(scopeName ?? "")…")
+            await session.fetchAll(title: "Fetch (before pulling)", only: scope.map { [$0] })
+        case .update:
+            let submodules = session.activeRepositories.filter { path in
+                !path.isEmpty && (scope == nil || scope == "" || path == scope)
+            }
+            phase = .preparing(submodules.count == 1 ? "Checking \(submodules[0])'s remote…"
+                               : "Checking \(submodules.count) submodules' remotes, 8 at a time…")
+            await session.fetchAll(title: "Fetch submodules (before updating)", only: submodules)
+        case .push, .sync, .setUp:
+            break
         }
-        phase = .preparing(kind == .pull ? "Working out the pull…" : "Checking what would be pushed…")
+        phase = .preparing(preparingMessage)
         await recheck(runner: runner)
+        // Sync: fetch only the submodules that don't have the commit their parent uses yet, then plan again.
+        if kind == .sync, let missing = draft?.checks.compactMap({ check -> String? in
+            if case .fetchFailed(let repository) = check.kind { repository } else { nil }
+        }), !missing.isEmpty {
+            phase = .preparing(missing.count == 1 ? "Fetching \(missing[0])…" : "Fetching \(missing.count) submodules…")
+            await session.fetchAll(title: "Fetch (before syncing)", only: missing)
+            phase = .preparing(preparingMessage)
+            await recheck(runner: runner)
+        }
+    }
+
+    private var preparingMessage: String {
+        switch kind {
+        case .pull: "Working out the pull…"
+        case .push: "Checking what would be pushed…"
+        case .sync: "Comparing each submodule with the commit its parent uses…"
+        case .update: "Working out the update…"
+        case .setUp: "Finding submodules that aren't set up…"
+        }
     }
 
     private func recheck(runner: GitRunner) async {
         guard let session else { return }
         await session.refreshAndWait(repositories: Set(session.graph?.initialized.map(\.path) ?? []))
         guard let snapshot = session.status else { return }
-        let action = ActionContext(.background(kind == .pull ? "Plan the pull" : "Check before pushing"), recorder: session.log)
-        draft = kind == .pull
-            ? await PullPlanner.draft(snapshot, runner: runner, action: action, rootName: session.name, settings: session.settings)
-            : await PushPlanner.draft(snapshot, runner: runner, action: action, rootName: session.name, notSecrets: notSecrets,
-                                      settings: session.settings)
+        let action = ActionContext(.background(preparingMessage), recorder: session.log)
+        let settings = session.settings
+        let afterUpdate = settings.afterUpdateTool(projectRoot: session.root)
+        let name = session.name
+        switch kind {
+        case .pull:
+            draft = await PullPlanner.draft(snapshot, runner: runner, action: action, rootName: name, settings: settings,
+                                            only: scope, afterUpdate: afterUpdate)
+        case .push:
+            draft = await PushPlanner.draft(snapshot, runner: runner, action: action, rootName: name, notSecrets: notSecrets,
+                                            settings: settings, only: scope)
+        case .sync:
+            draft = await SubmoduleSyncPlanner.draft(snapshot, runner: runner, action: action, rootName: name, settings: settings,
+                                                     only: scope, afterUpdate: afterUpdate)
+        case .update:
+            draft = await SubmoduleUpdatePlanner.draft(snapshot, runner: runner, action: action, rootName: name,
+                                                       settings: settings, only: scope, afterUpdate: afterUpdate)
+        case .setUp:
+            let plan = SubmoduleSetupPlanner.plan(snapshot.graph, rootName: name, settings: settings, only: scope)
+            draft = SyncDraft(plan: plan, checks: plan.steps.isEmpty
+                ? [SyncCheck(kind: .nothingToDo, level: .passed, title: "Every submodule is set up", detail: "Nothing to download.")]
+                : [])
+        }
         checkedAt = .now
         phase = .review
     }
@@ -79,11 +149,11 @@ final class SyncFlow: Identifiable {
 
     func run() async {
         guard let session, let runner = session.appModelRunner, let draft, !draft.isBlocked, !draft.isEmpty,
-              let approved = try? draft.plan.approve()
+              let plan = runnablePlan, let approved = try? plan.approve()
         else { return }
-        let action = ActionContext(ActionInfo(title: draft.plan.title), recorder: session.log)
+        let action = ActionContext(ActionInfo(title: plan.title), recorder: session.log)
         phase = .running
-        undoPoint = await session.saveUndoPoint(for: draft.plan, action: action)
+        if kind != .setUp { undoPoint = await session.saveUndoPoint(for: plan, action: action) }
         let execution = PlanRunController(approved: approved, gitRunner: runner, action: action)
         self.execution = execution
         let result = await execution.run()
@@ -110,6 +180,10 @@ final class SyncFlow: Identifiable {
                 repository: failed.repository, pushStep: failed, root: session.root, runner: runner,
                 action: ActionContext(ActionInfo(title: "Check the rejected push"), recorder: session.log)
             )
+        }
+        if kind == .setUp {
+            // New repositories: find them again (their own submodules too) before reading status.
+            await session.rebuildTree()
         }
         await session.refreshAndWait(repositories: Set(session.graph?.initialized.map(\.path) ?? []))
         if kind == .push, result.succeeded {
@@ -159,24 +233,52 @@ extension SyncFlow: PlanProgressSource {
 }
 
 extension ProjectSession {
-    /// Fetches every initialized repository (a network action, always logged), then refreshes status.
+    /// Fetches every initialized repository, or just `only` (a network action, always logged), in parallel, then
+    /// refreshes status.
     /// - Parameter unattended: Auto-fetch: a shorter time limit, since nobody is there to cancel a stalled fetch.
-    func fetchAll(title: String = "Fetch all", unattended: Bool = false) async {
-        guard let runner = appModelRunner, let graph, !isFetching else { return }
+    func fetchAll(title: String = "Fetch all", only: [String]? = nil, unattended: Bool = false) async {
+        guard let runner = appModelRunner, graph != nil, !isFetching else { return }
         isFetching = true
         defer { isFetching = false }
-        let failures = await Fetcher.fetchAll(graph.initialized.map(\.path).filter { !settings.isLeftAlone($0) }, root: root, runner: runner,
+        let repositories = activeRepositories.filter { only?.contains($0) ?? true }
+        let failures = await Fetcher.fetchAll(repositories, root: root, runner: runner,
                                               action: ActionContext(ActionInfo(title: title), recorder: log),
                                               timeout: unattended ? Fetcher.unattendedTimeout : Fetcher.attendedTimeout)
-        fetchFailures = failures
+        if only == nil {
+            fetchFailures = failures
+        } else {
+            for repository in repositories { fetchFailures[repository] = failures[repository] }
+        }
         lastFetchAttempt = .now
         await refreshAfterFetch()
     }
 
-    func beginSync(_ kind: SyncFlow.Kind) {
+    /// The repository the sidebar selects (the toolbar and menu actions act on it), nil for All repos.
+    var actionScope: String? {
+        if case .repository(let path)? = selection, graph?[path] != nil { return path }
+        return nil
+    }
+
+    /// "all", or the selected repository's name, for button titles ("Pull all", "Pull libs/core").
+    var actionScopeName: String {
+        actionScope.map { $0.isEmpty ? name : $0 } ?? "all"
+    }
+
+    /// Opens Pull / Push / Sync / Update / Set up for the sidebar selection.
+    func beginSync(_ kind: SyncFlow.Kind, scope: String?? = nil) {
         guard syncFlow == nil, commitFlow == nil else { return }
-        let flow = SyncFlow(session: self, kind: kind)
+        let flow = SyncFlow(session: self, kind: kind, scope: scope ?? actionScope)
         syncFlow = flow
         Task { await flow.prepare() }
     }
+
+    /// The selected submodule's path for Sync / Update titles; nil when the selection is All repos or the parent
+    /// (then they cover every submodule).
+    var submoduleScopeName: String? {
+        guard let scope = actionScope, !scope.isEmpty else { return nil }
+        return scope
+    }
+
+    /// Whether the project has submodules (Sync / Update / Set up only make sense then).
+    var hasSubmodules: Bool { !(graph?.submodules.isEmpty ?? true) }
 }

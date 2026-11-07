@@ -101,7 +101,7 @@ struct UndoToast: View {
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(offer.plan.steps) { step in
-                            Text("$ " + ShellQuoting.commandLine(executable: "git", arguments: step.gitArguments))
+                            Text("$ " + step.commandLine)
                                 .font(.callout.monospaced())
                                 .textSelection(.enabled)
                         }

@@ -50,7 +50,7 @@ struct PointerHealthLabel: View {
             .foregroundStyle(health.level.color)
             .labelStyle(TightLabelStyle())
             .help(explanation ?? health.label)
-            .accessibilityLabel("Pointer \(health.label)")
+            .accessibilityLabel("Submodule \(health.label)")
             .accessibilityHint(explanation ?? "")
     }
 }

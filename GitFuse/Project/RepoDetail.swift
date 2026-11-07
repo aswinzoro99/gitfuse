@@ -69,7 +69,9 @@ private struct ProjectOverviewView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     if !graph.summary.uninitialized.isEmpty {
-                        UninitializedSubmodulesBanner(paths: graph.summary.uninitialized)
+                        UninitializedSubmodulesBanner(paths: graph.summary.uninitialized) {
+                            session.beginSync(.setUp, scope: .some(nil))
+                        }
                     }
                     Spacer(minLength: 24)
                     header(health: health, snapshot: snapshot)
@@ -101,7 +103,7 @@ private struct ProjectOverviewView: View {
                 Text("Everything’s in sync")
                     .font(.title2.weight(.semibold))
                 Text(health.repositories > 1
-                     ? "\(health.repositories) repos clean, pushed, and every pointer matches its submodule."
+                     ? "\(health.repositories) repos clean, pushed, and every submodule at the commit its parent uses."
                      : "Clean and pushed.")
                     .foregroundStyle(.secondary)
             }
@@ -202,18 +204,18 @@ private struct ProjectOverviewView: View {
         if h.pointers > 0 {
             let issues = [
                 (h.backwardsPointers, "backwards"), (h.unpushedPointers, "unpushed"),
-                (h.staleCheckouts, h.staleCheckouts == 1 ? "stale checkout" : "stale checkouts"),
-                (h.notRecorded, "not recorded"), (h.unknownPointers, "unknown"),
+                (h.staleCheckouts, "behind parent"),
+                (h.notRecorded, "not in parent yet"), (h.unknownPointers, "can't tell"),
             ].filter { $0.0 > 0 }
             let inSync = snapshot.pointers.values.filter { $0.health == .inSync }.count
             if issues.isEmpty {
-                items.append(CheckItem(id: "pointers", level: .ok, title: "All pointers recorded and pushed",
+                items.append(CheckItem(id: "pointers", level: .ok, title: "Every submodule matches and is pushed",
                                        detail: "\(h.pointers) of \(h.pointers)"))
             } else {
                 let level = snapshot.pointers.values.map(\.health.level).max() ?? .unknown
                 items.append(CheckItem(id: "pointers", level: level,
                                        title: issues.map { "\($0.0) \($0.1)" }.joined(separator: " · "),
-                                       detail: "\(inSync) of \(h.pointers) in sync"))
+                                       detail: "\(inSync) of \(h.pointers) match"))
             }
         }
 
@@ -249,7 +251,9 @@ private struct RepoDetailView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     header(node)
                     if !node.isInitialized {
-                        UninitializedSubmodulesBanner(paths: [path], single: true)
+                        UninitializedSubmodulesBanner(paths: [path], single: true) {
+                            session.beginSync(.setUp, scope: .some(path))
+                        }
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else if let failure = snapshot?.failures[path] {
                         section("Status") {
@@ -370,7 +374,7 @@ private struct RepoDetailView: View {
 
     private func pointerSection(_ explanation: PointerExplanation) -> some View {
         let report = explanation.report
-        return section("Pointer in \(explanation.parent)") {
+        return section("In \(explanation.parent)") {
             PointerHealthLabel(health: report.health)
                 .font(.headline)
             ForEach(Array(explanation.sentences.enumerated()), id: \.offset) { _, sentence in
@@ -485,6 +489,8 @@ private struct RepoDetailView: View {
 struct UninitializedSubmodulesBanner: View {
     let paths: [String]
     var single = false
+    /// Set Up opens the plan for these submodules (nil hides the button).
+    var setUp: (() -> Void)?
 
     private var command: String {
         single ? "git submodule update --init --recursive -- \(ShellQuoting.quote(paths[0]))"
@@ -507,7 +513,7 @@ struct UninitializedSubmodulesBanner: View {
                         .lineLimit(2)
                         .truncationMode(.tail)
                 }
-                Text("GitFuse can't look inside until it's initialized. To initialize, run this in the project folder:")
+                Text("GitFuse can't look inside until it's downloaded. Set Up runs this (shown again in its plan first):")
                     .font(.callout)
                 HStack(spacing: 8) {
                     Text("$ \(command)")
@@ -518,6 +524,11 @@ struct UninitializedSubmodulesBanner: View {
                         .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.06)))
                     Button("Copy") { Pasteboard.copy(command) }
                         .controlSize(.small)
+                    if let setUp {
+                        Button("Set Up…", action: setUp)
+                            .controlSize(.small)
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
             }
             Spacer(minLength: 0)

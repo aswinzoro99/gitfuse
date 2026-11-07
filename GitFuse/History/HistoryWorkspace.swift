@@ -115,7 +115,7 @@ struct HistoryWorkspace: View {
                 .id(commit.id)
         } else {
             ContentUnavailableView("Select a commit", systemImage: "clock.arrow.circlepath",
-                                   description: Text("Its message, the submodule pointers it moved and its changes appear here."))
+                                   description: Text("Its message, the submodule commits it changed and its changes appear here."))
         }
     }
 
@@ -388,7 +388,7 @@ private struct CommitDetailView: View {
             let file = details.files[index]
             DiffTableView(rows: Self.rows(file), documentID: "\(commit.hash)/\(index)") { _, _ in }
         } else {
-            Text(details.files.isEmpty ? "No file changes (only submodule pointers)." : "Select a file")
+            Text(details.files.isEmpty ? "No file changes (only submodule commits)." : "Select a file")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

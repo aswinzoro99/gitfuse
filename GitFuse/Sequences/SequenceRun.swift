@@ -129,7 +129,8 @@ final class SequenceRun: Identifiable {
             guard let snapshot = session.status else { return .failure("No status") }
             let draft = isPush
                 ? await PushPlanner.draft(snapshot, runner: runner, action: context, rootName: session.name, settings: session.settings)
-                : await PullPlanner.draft(snapshot, runner: runner, action: context, rootName: session.name, settings: session.settings)
+                : await PullPlanner.draft(snapshot, runner: runner, action: context, rootName: session.name, settings: session.settings,
+                                          afterUpdate: session.settings.afterUpdateTool(projectRoot: session.root))
             if draft.isEmpty { return .success }
             if draft.isBlocked {
                 return .failure(draft.checks.filter { $0.level == .blocked }.map(\.title).joined(separator: "; "))

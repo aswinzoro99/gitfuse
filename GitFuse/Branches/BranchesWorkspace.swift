@@ -241,7 +241,7 @@ struct BranchesWorkspace: View {
         if !children.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Text("Submodule pointers").font(.subheadline.weight(.semibold))
+                    Text("Submodules").font(.subheadline.weight(.semibold))
                     Text("drag a submodule onto “Latest on remote” to bump it").font(.caption).foregroundStyle(.secondary)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], spacing: 10) {
@@ -286,7 +286,7 @@ struct BranchesWorkspace: View {
         VStack(spacing: 4) {
             Image(systemName: "arrow.up")
             Text("Latest on remote").fontWeight(.semibold)
-            Text("drop to bump pointer").font(.caption)
+            Text("drop to update").font(.caption)
         }
         .foregroundStyle(Color.accentColor)
         .frame(maxWidth: .infinity, minHeight: 60)
@@ -569,7 +569,7 @@ private struct GestureHelp: View {
                 gesture("arrow.up.to.line", "Local → its remote", "Push")
                 gesture("arrow.down.to.line", "Remote → its local", "Update (fast-forward)")
                 gesture("point.topleft.down.to.point.bottomright.curvepath", "Commit → current branch", "Cherry-pick")
-                gesture("arrow.up", "Submodule → Latest on remote", "Bump the recorded pointer")
+                gesture("arrow.up", "Submodule → Latest on remote", "Update it to the newest commit")
                 Divider()
                 Text("No dragging? Two clicks").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 Text("Click a branch (it's picked), then click the target. Esc cancels. Right-click any card for the same actions; double-click a local branch to switch to it.")

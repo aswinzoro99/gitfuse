@@ -18,26 +18,26 @@ public struct PointerExplanation: Sendable {
     /// Short label shown in the row ("not recorded", "in sync"…).
     public static func label(_ health: PointerHealth) -> String {
         switch health {
-        case .inSync: "in sync"
-        case .submoduleAhead: "not recorded"
-        case .checkoutBehind: "behind"
-        case .diverged: "diverged"
-        case .pointerUnpushed: "unpushed"
-        case .pointerBackwards: "backwards"
-        case .unknown: "unknown"
+        case .inSync: "matches"
+        case .submoduleAhead: "not in parent yet"
+        case .checkoutBehind: "behind parent"
+        case .diverged: "differs from parent"
+        case .pointerUnpushed: "commit not pushed"
+        case .pointerBackwards: "goes backwards"
+        case .unknown: "can't tell"
         }
     }
 
     /// One line per state, for the legend.
     public static func legend(_ health: PointerHealth) -> String {
         switch health {
-        case .inSync: "In sync — parent records the latest commit"
-        case .submoduleAhead: "Not recorded — new commits not in parent"
-        case .checkoutBehind: "Behind — checkout older than the recorded commit"
-        case .diverged: "Diverged — checkout and recorded commit differ"
-        case .pointerUnpushed: "Unpushed — parent points at a local-only commit"
-        case .pointerBackwards: "Backwards — older than the parent's upstream records"
-        case .unknown: "Unknown — not enough fetched data to decide"
+        case .inSync: "Matches — at the commit its parent uses"
+        case .submoduleAhead: "Not in parent yet — new commits; commit the parent to use them"
+        case .checkoutBehind: "Behind parent — older than the commit its parent uses; Sync fixes it"
+        case .diverged: "Differs from parent — not the commit its parent uses; Sync or commit"
+        case .pointerUnpushed: "Commit not pushed — its parent uses a commit only this Mac has"
+        case .pointerBackwards: "Goes backwards — older than what the parent's remote uses"
+        case .unknown: "Can't tell — fetch to compare"
         }
     }
 
@@ -60,7 +60,7 @@ public struct PointerExplanation: Sendable {
         case .checkoutBehind:
             return ["\(submodule) is checked out \(Self.commits(report.commitsBehind)) behind what \(parent) records (\(recorded)), "
                 + "usually after pulling \(parent) without updating submodules. Committing \(parent) with this checkout "
-                + "would move the pointer backwards."]
+                + "would make it use an older commit of \(submodule)."]
                 + stagedSentence()
         case .diverged:
             return ["\(submodule)'s checkout and the commit \(parent) records (\(recorded)) have each moved on: "
@@ -81,7 +81,7 @@ public struct PointerExplanation: Sendable {
 
     private func stagedSentence() -> [String] {
         guard let staged = report.staged else { return [] }
-        return ["\(parent) has \(Self.short(staged)) staged as the new pointer (not committed yet)."]
+        return ["\(parent) has \(Self.short(staged)) staged as \(submodule)'s new commit (not committed yet)."]
     }
 
     private func sentence(for reason: PointerUnknownReason) -> String {

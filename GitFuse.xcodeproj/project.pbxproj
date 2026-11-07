@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A1F0000000000000000000B1 /* GitFuseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1F0000000000000000000D1 /* GitFuseCore */; };
+		A1F0000000000000000000B2 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A1F0000000000000000000D3 /* SwiftTerm */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -29,6 +30,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1F0000000000000000000B1 /* GitFuseCore in Frameworks */,
+				A1F0000000000000000000B2 /* SwiftTerm in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -81,6 +83,7 @@
 			name = GitFuse;
 			packageProductDependencies = (
 				A1F0000000000000000000D1 /* GitFuseCore */,
+				A1F0000000000000000000D3 /* SwiftTerm */,
 			);
 			productName = GitFuse;
 			productReference = A1F0000000000000000000A1 /* GitFuse.app */;
@@ -112,6 +115,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A1F0000000000000000000D0 /* XCLocalSwiftPackageReference "Packages/GitFuseCore" */,
+				A1F0000000000000000000D2 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A1F000000000000000000002 /* Products */;
@@ -294,10 +298,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		A1F0000000000000000000D2 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm";
+			requirement = {
+				kind = exactVersion;
+				version = 1.11.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		A1F0000000000000000000D1 /* GitFuseCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = GitFuseCore;
+		};
+		A1F0000000000000000000D3 /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1F0000000000000000000D2 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

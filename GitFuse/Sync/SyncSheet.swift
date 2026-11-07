@@ -67,7 +67,7 @@ struct SyncSheet: View {
         switch flow.phase {
         case .finished: "checkmark"
         case .stopped: flow.rejection != nil ? "exclamationmark.icloud" : "xmark"
-        default: flow.kind == .pull ? "arrow.down.to.line" : "arrow.up.to.line"
+        default: flow.kind.symbol
         }
     }
 
@@ -80,13 +80,33 @@ struct SyncSheet: View {
     }
 
     private var title: String {
+        let scope = flow.scopeName
         switch (flow.kind, flow.phase) {
-        case (.push, .review), (.push, .preparing): "Ready to push?"
-        case (.pull, .review), (.pull, .preparing): "Pull all"
-        case (_, .running): flow.kind == .push ? "Pushing…" : "Pulling…"
-        case (.push, .finished): "Pushed"
-        case (.pull, .finished): "Up to date"
+        case (.push, .review), (.push, .preparing): return scope.map { "Ready to push \($0)?" } ?? "Ready to push?"
+        case (.pull, .review), (.pull, .preparing): return scope.map { "Pull \($0)" } ?? "Pull all"
+        case (.sync, .review), (.sync, .preparing): return scope.map { "Sync \($0)" } ?? "Sync submodules"
+        case (.update, .review), (.update, .preparing): return scope.map { "Update \($0)" } ?? "Update submodules to latest"
+        case (.setUp, .review), (.setUp, .preparing): return "Set up submodules"
+        case (_, .running):
+            return switch flow.kind {
+            case .push: "Pushing…"
+            case .pull: "Pulling…"
+            case .sync: "Syncing…"
+            case .update: "Updating…"
+            case .setUp: "Downloading submodules…"
+            }
+        case (.push, .finished): return "Pushed"
+        case (.pull, .finished), (.update, .finished): return "Up to date"
+        case (.sync, .finished): return "Submodules match"
+        case (.setUp, .finished): return "Set up"
         case (_, .stopped):
+            return stoppedTitle
+        }
+    }
+
+    private var stoppedTitle: String {
+        switch flow.phase {
+        case .stopped:
             if let rejection = flow.rejection {
                 "\(rejection.upstream.split(separator: "/").first.map(String.init) ?? "The remote") rejected "
                     + "\(rejection.repository.isEmpty ? session.name : rejection.repository): it has "
@@ -94,6 +114,7 @@ struct SyncSheet: View {
             } else {
                 "Stopped at step \(flow.execution?.failedStep.map { flow.execution?.number(of: $0) ?? 0 } ?? 0)"
             }
+        default: ""
         }
     }
 
@@ -102,16 +123,37 @@ struct SyncSheet: View {
         switch flow.phase {
         case .review:
             let checked = flow.checkedAt.map { " · checked \(Format.clock($0))" } ?? ""
-            if flow.kind == .push {
+            let steps = "\(draft.plan.steps.count) step\(draft.plan.steps.count == 1 ? "" : "s")"
+            switch flow.kind {
+            case .push:
                 let commits = draft.outgoing.map(\.commits).reduce(0, +)
                 let repos = draft.outgoing.count
                 return draft.isEmpty ? "Nothing to push\(checked)"
                     : "\(commits == 1 ? "1 commit" : "\(commits) commits") in \(repos == 1 ? "1 repo" : "\(repos) repos")\(checked)"
+            case .pull:
+                return draft.isEmpty ? "Everything is up to date\(checked)"
+                    : "Fast-forward only, nothing local is rewritten · \(steps)\(checked)"
+            case .sync:
+                return draft.isEmpty ? "Every submodule is at the commit its parent uses\(checked)"
+                    : "Each submodule to the commit its parent uses, on its branch where possible · \(steps)\(checked)"
+            case .update:
+                let moving = draft.plan.stages.filter { $0.steps.contains { $0.arguments.first == "merge" || $0.arguments.contains("--track") } }.count
+                return draft.isEmpty ? "Every submodule is at the newest commit of its branch\(checked)"
+                    : "\(moving == 1 ? "1 submodule has" : "\(moving) submodules have") newer commits · fast-forward only, then staged in the parent\(checked)"
+            case .setUp:
+                return draft.isEmpty ? "Nothing to download" : "Download and check out submodules that were never set up · \(steps)"
             }
-            return draft.isEmpty ? "Everything is up to date\(checked)"
-                : "Fast-forward only, nothing local is rewritten · \(draft.plan.steps.count) step\(draft.plan.steps.count == 1 ? "" : "s")\(checked)"
         case .finished:
-            return flow.kind == .push ? "Every repository pushed, submodules before their parents." : "Every repository is where it should be."
+            let skipped = draft.checks.filter { $0.level == .warning }
+            let leftAlone = skipped.count == 1 ? " Left as it was: \(skipped[0].title)."
+                : skipped.isEmpty ? "" : " \(skipped.count) were left as they were (see the checks before running)."
+            return switch flow.kind {
+            case .push: "Every repository pushed, submodules before their parents."
+            case .pull: "Every repository is where it should be." + leftAlone
+            case .sync: (skipped.isEmpty ? "Every submodule is at the commit its parent uses." : "Done.") + leftAlone
+            case .update: "The new submodule commits are staged in Changes. Commit to share them." + leftAlone
+            case .setUp: "The submodules are downloaded. Sync puts them on their branches."
+            }
         case .stopped:
             if flow.rejection != nil {
                 let done = flow.execution?.completedSteps ?? 0
@@ -150,8 +192,12 @@ struct SyncSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(flow.kind == .push ? "Push order · children first, parent last" : "Steps · top to bottom, stop on first failure")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            if flow.phase == .review, !flow.runsAfterUpdate, flow.hasAfterUpdateStep {
+                Text("The after-update command is turned off for this run.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array((flow.execution?.plan ?? draft.plan).stages.enumerated()), id: \.element.id) { index, stage in
+                ForEach(Array((flow.execution?.plan ?? flow.runnablePlan ?? draft.plan).stages.enumerated()), id: \.element.id) { index, stage in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         StepMarker(number: index + 1, state: flow.isReviewing ? nil : flow.state(of: stage))
                         VStack(alignment: .leading, spacing: 3) {
@@ -187,9 +233,17 @@ struct SyncSheet: View {
             case .preparing:
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
             case .review:
-                if flow.kind == .pull, let plan = flow.draft?.plan { UndoPointNote(plan: plan) }
+                if flow.hasAfterUpdateStep, let tool = flow.draft?.plan.steps.last(where: { $0.tool != nil })?.tool {
+                    Toggle(isOn: $flow.runsAfterUpdate) {
+                        Text(tool.commandLine).font(.callout.monospaced())
+                    }
+                    .toggleStyle(.checkbox)
+                    .fixedSize()
+                    .help("Then run \(tool.commandLine) in \(session.name) (Project Settings › After versions change). Uncheck to skip it this time.")
+                }
+                if flow.kind != .push, flow.kind != .setUp, let plan = flow.runnablePlan { UndoPointNote(plan: plan) }
                 Button {
-                    if let plan = flow.draft?.plan { Pasteboard.copy(plan.script()) }
+                    if let plan = flow.runnablePlan { Pasteboard.copy(plan.script()) }
                 } label: {
                     Label("Copy as script", systemImage: "doc.on.doc")
                 }
@@ -201,8 +255,7 @@ struct SyncSheet: View {
                             .disabled(draft.isBlocked)
                             .keyboardShortcut(.return, modifiers: .command)
                     } else {
-                        Button(flow.kind == .push ? "Push \(draft.plan.stages.count == 1 ? "1 repo" : "\(draft.plan.stages.count) repos")" : "Pull")
-                        { Task { await flow.run() } }
+                        Button(runTitle(draft)) { Task { await flow.run() } }
                             .buttonStyle(.borderedProminent)
                             .keyboardShortcut(.return, modifiers: .command)
                             .disabled(draft.isBlocked)
@@ -231,6 +284,16 @@ struct SyncSheet: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
+    }
+
+    private func runTitle(_ draft: SyncDraft) -> String {
+        switch flow.kind {
+        case .push: "Push \(draft.plan.stages.count == 1 ? "1 repo" : "\(draft.plan.stages.count) repos")"
+        case .pull: "Pull"
+        case .sync: "Sync"
+        case .update: "Update"
+        case .setUp: "Set Up"
+        }
     }
 
     @ViewBuilder
@@ -355,7 +418,7 @@ private struct OutgoingTable: View {
                             }
                         }
                         Text("\(item.commits)").monospacedDigit()
-                        Text(item.pointers > 0 ? "\(item.files) + \(item.pointers) ptr" : "\(item.files)").monospacedDigit()
+                        Text(item.pointers > 0 ? "\(item.files) + \(item.pointers) sub" : "\(item.files)").monospacedDigit()
                     }
                 }
                 Divider()
@@ -457,4 +520,16 @@ final class ReviewOnly: PlanProgressSource {
     var states: [PlanStep.ID: PlanStepState] { [:] }
     var output: [PlanStep.ID: String] { [:] }
     var isReviewing: Bool { true }
+}
+
+extension SyncFlow.Kind {
+    var symbol: String {
+        switch self {
+        case .pull: "arrow.down.to.line"
+        case .push: "arrow.up.to.line"
+        case .sync: "arrow.triangle.2.circlepath"
+        case .update: "arrow.up.circle"
+        case .setUp: "square.and.arrow.down"
+        }
+    }
 }

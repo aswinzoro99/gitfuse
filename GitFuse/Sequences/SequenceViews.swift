@@ -381,7 +381,7 @@ private struct WhatWillRun: View {
                             switch step.body {
                             case .git(let steps):
                                 ForEach(steps) { planStep in
-                                    Text(ShellQuoting.commandLine(executable: "git", arguments: planStep.gitArguments))
+                                    Text(planStep.commandLine)
                                         .font(.caption.monospaced()).textSelection(.enabled)
                                 }
                                 if !step.missing.isEmpty {
@@ -631,6 +631,9 @@ struct QuickRunPalette: View {
             ("Fetch all", "arrow.clockwise", { [session] in Task { await session.fetchAll() } }),
             ("Pull all…", "arrow.down.to.line", { [session] in session.beginSync(.pull) }),
             ("Push…", "arrow.up.to.line", { [session] in session.beginSync(.push) }),
+            ("Sync submodules…", SyncFlow.Kind.sync.symbol, { [session] in session.beginSync(.sync) }),
+            ("Update submodules to latest…", SyncFlow.Kind.update.symbol, { [session] in session.beginSync(.update) }),
+            ("Set up submodules…", SyncFlow.Kind.setUp.symbol, { [session] in session.beginSync(.setUp, scope: .some(nil)) }),
             ("Commit…", "checkmark.circle", { [session] in session.beginCommit() }),
             ("Stash…", "tray.and.arrow.down", { [session] in session.showsStash = true }),
             ("Refresh status", "arrow.triangle.2.circlepath", { [session] in session.refreshAll() }),

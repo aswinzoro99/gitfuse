@@ -14,6 +14,8 @@ enum PreferenceKey {
     static let autoFetchMinutes = "autoFetchMinutes"
     /// Absolute path of a git binary chosen instead of the login shell's.
     static let gitPathOverride = "gitPathOverride"
+    /// Bundle identifier of the app "Open in Terminal" uses (Terminal, iTerm, Ghostty…).
+    static let externalTerminal = "externalTerminal"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [

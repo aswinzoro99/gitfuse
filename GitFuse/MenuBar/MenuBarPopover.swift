@@ -256,11 +256,11 @@ private struct ProjectSummary: View {
             GridRow {
                 button("Fetch all", "arrow.clockwise") { session in Task { await session.fetchAll() } }
                     .disabled(session.isFetching)
-                button("Pull all…", "arrow.down.to.line") { $0.beginSync(.pull) }
+                button("Pull all…", "arrow.down.to.line") { $0.beginSync(.pull, scope: .some(nil)) }
             }
             GridRow {
                 button("Commit & push…", "arrow.up.to.line", prominent: true) { session in
-                    if (session.health?.changedPaths ?? 0) > 0 { session.beginCommit() } else { session.beginSync(.push) }
+                    if (session.health?.changedPaths ?? 0) > 0 { session.beginCommit() } else { session.beginSync(.push, scope: .some(nil)) }
                 }
                 button("Open GitFuse", "macwindow") { _ in }
             }

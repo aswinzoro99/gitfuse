@@ -249,7 +249,7 @@ import Testing
         #expect(health.staleCheckouts == 2)
         #expect(health.unknownPointers == 2)
         #expect(health.commitsToPull >= 1)
-        #expect(health.headline == .init(level: .blocked, text: "1 pointer backwards"))
+        #expect(health.headline == .init(level: .blocked, text: "1 submodule going backwards"))
     }
 
     @Test func stopCancelsAndIgnoresRequests() async throws {
@@ -264,11 +264,11 @@ import Testing
 @Suite struct ProjectHealthTests {
     @Test func headlinePutsBlockedBeforeAttentionBeforeUnknown() {
         #expect(ProjectHealthSummary().headline == .init(level: .ok, text: "In sync"))
-        #expect(ProjectHealthSummary(unknownPointers: 2).headline == .init(level: .unknown, text: "2 pointers unknown"))
+        #expect(ProjectHealthSummary(unknownPointers: 2).headline == .init(level: .unknown, text: "2 submodules can't be checked"))
         #expect(ProjectHealthSummary(changedPaths: 1, unknownPointers: 2).headline == .init(level: .attention, text: "1 change"))
         #expect(ProjectHealthSummary(changedPaths: 9, commitsToPush: 6).headline == .init(level: .attention, text: "6 to push"))
         #expect(ProjectHealthSummary(commitsToPush: 6, detached: 1).headline == .init(level: .blocked, text: "1 detached"))
-        #expect(ProjectHealthSummary(unpushedPointers: 2, detached: 1).headline.text == "2 unpushed pointers")
+        #expect(ProjectHealthSummary(unpushedPointers: 2, detached: 1).headline.text == "2 submodule commits not pushed")
         #expect(ProjectHealthSummary(uninitialized: 3).headline == .init(level: .attention, text: "3 not initialized"))
     }
 
