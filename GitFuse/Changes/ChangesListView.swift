@@ -157,6 +157,9 @@ struct ChangesListView: View {
             Button("Open") { NSWorkspace.shared.open(url) }
                 .disabled(row.file?.kind == .deleted)
             Button("Copy Path") { Pasteboard.copy(row.id.repository.isEmpty ? row.id.path : row.id.repository + "/" + row.id.path) }
+            if let file = row.file, !file.isUntracked {
+                Button("Show History of This File") { session.showHistory(path: file.path, in: row.id.repository) }
+            }
         }
     }
 

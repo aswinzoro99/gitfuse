@@ -43,6 +43,14 @@ final class ProjectSession: Identifiable {
     var actionPlan: ActionPlan?
     /// The Stash sheet is open.
     var showsStash = false
+    /// A sheet for a branch, tag or commit action (rename, new tag, reset, compare…), while it's open.
+    var refSheet: RefSheet?
+    /// The toolbar's branch popup is open.
+    var showsBranchPopover = false
+    /// History's branch and filters (kept here so "Show History of…" elsewhere can set them).
+    var historyFilter = HistoryFilter()
+    /// Asks the window to show another main view (e.g. History after "Show History of…").
+    var requestedMode: MainMode?
     /// The owner's shells in the bottom panel's Terminal tab.
     let terminals = TerminalStore()
     /// What the bottom panel shows (the window keeps whether it's open).

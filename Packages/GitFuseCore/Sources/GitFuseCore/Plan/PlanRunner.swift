@@ -210,7 +210,9 @@ public enum CommandExplanation {
 
     private static func subcommand(_ name: String, rest: [String]) -> String? {
         switch name {
-        case "commit": "Record what's staged in this repository as a new commit."
+        case "commit": rest.contains("--amend")
+            ? "Replace the last commit with a new one (a new hash). Only safe for commits nobody else has yet."
+            : "Record what's staged in this repository as a new commit."
         case "add": "Stage these paths for the next commit. A submodule path stages the commit the submodule has checked out (its new pointer)."
         case "switch":
             if rest.contains("--detach") {
@@ -223,13 +225,33 @@ public enum CommandExplanation {
         case "merge": rest.contains("--ff-only")
             ? "Bring this branch up to the given commit. --ff-only means it only moves forward; git refuses instead of creating a merge commit."
             : "Combine another branch's commits into this one."
-        case "branch": rest.contains { $0.hasPrefix("--set-upstream-to") }
-            ? "Set which remote branch this branch tracks, so `git pull` and `git push` know where to go."
-            : "List, create or delete branches."
+        case "branch":
+            if rest.contains(where: { $0.hasPrefix("--set-upstream-to") }) {
+                "Set which remote branch this branch tracks, so `git pull` and `git push` know where to go."
+            } else if rest.contains("--unset-upstream") {
+                "Stop tracking a remote branch. Nothing is deleted."
+            } else if rest.contains("-m") {
+                "Rename a branch."
+            } else {
+                "List, create or delete branches."
+            }
         case "submodule": "Work with submodules: repositories inside this one, each pinned to a commit the parent records."
         case "fetch": "Download new commits and branches from the remote. Your branches and files don't change."
         case "pull": "Fetch, then bring the new commits into your branch."
-        case "push": "Upload your branch's new commits to the remote."
+        case "push":
+            if rest.contains("--delete") {
+                "Delete a branch or tag on the remote, for everyone."
+            } else if rest.contains(where: { $0.hasPrefix("refs/tags/") }) {
+                "Upload a tag to the remote."
+            } else {
+                "Upload your branch's new commits to the remote."
+            }
+        case "revert": "Make a new commit that undoes an earlier one. Nothing is rewritten, so it's safe after pushing."
+        case "cherry-pick": "Copy a commit from elsewhere onto the current branch, as a new commit."
+        case "rebase": "Replay this branch's own commits on top of another branch. The replayed commits get new hashes."
+        case "reset": "Move the current branch to another commit. The flag says what happens to the changes in between."
+        case "tag": rest.contains("-d") ? "Delete a tag (a name for a commit). The commit stays." : "Give a commit a permanent name, e.g. a release number."
+        case "format-patch": "Write commits as .patch files (message and changes) that can be emailed or applied with `git am`."
         case "restore": "Put files back from a commit (or unstage them)."
         case "clean": "Delete untracked files."
         case "rm": "Remove paths from the index."
@@ -251,6 +273,23 @@ public enum CommandExplanation {
         case ("submodule", "--recursive"): "Also do it for submodules inside submodules."
         case ("switch", "--track"): "Make the new branch track the remote branch it starts from."
         case ("fetch", "--prune"): "Also forget remote branches that were deleted on the remote."
+        case ("reset", "--soft"): "Keep the changes of the commits taken off, staged."
+        case ("reset", "--mixed"): "Keep the changes of the commits taken off in your files, unstaged."
+        case ("reset", "--keep"): "Throw away the changes of the commits taken off, but keep your uncommitted edits (refuses if they clash)."
+        case ("reset", "--hard"): "Throw away the commits' changes and every uncommitted change. Can't be undone for uncommitted work."
+        case ("reset", "HEAD~1"): "The commit before the current one."
+        case ("revert", "--no-edit"), ("merge", "--no-edit"): "Use git's prepared message instead of opening an editor."
+        case ("revert", "-m"), ("cherry-pick", "-m"): "For a merge commit: compare with parent number 1 (the branch it was merged into)."
+        case ("commit", "--amend"): "Replace the last commit instead of adding a new one."
+        case ("commit", "--only"): "Leave out what's staged: only the message changes."
+        case ("tag", "-a"): "An annotated tag: stores a message, your name and the date."
+        case ("tag", "-d"): "Delete the tag."
+        case ("push", "--delete"): "Delete it on the remote."
+        case ("format-patch", "-1"): "Just this one commit."
+        case ("format-patch", "-o"): "The folder to write the patch into."
+        case ("branch", "-m"): "Rename: old name, then new name."
+        case ("rebase", "--interactive"): "Follow a todo list (pick, squash, fixup, drop, exec…) instead of replaying every commit as it is."
+        case ("rebase", "--root"): "Start from the repository's very first commit."
         default: nil
         }
     }

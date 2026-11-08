@@ -13,6 +13,8 @@ final class ActionPlan: Identifiable {
     var prediction: ActionPrediction?
     /// Shown under the summary (e.g. "Keeps history · conflicts in libs/core to resolve").
     var notes: [String]
+    /// Text a command reads, shown under the commands (e.g. the todo list GitFuse gives `git rebase -i`).
+    var attachment: (title: String, text: String)?
     private(set) var phase: Phase = .review
     private(set) var execution: PlanRunController?
     var confirmedDestructive = false
@@ -97,6 +99,7 @@ struct ActionPlanSheet: View {
                 }
                 ForEach(model.notes, id: \.self) { note in
                     Label(note, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(18)
@@ -110,6 +113,15 @@ struct ActionPlanSheet: View {
                                 .padding(.leading, model.isReviewing ? 0 : 22)
                             if case .failed? = model.states[step.id] { FailureOutput(flow: model, step: step) }
                         }
+                    }
+                    if let attachment = model.attachment {
+                        Text(attachment.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
+                        Text(attachment.text)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
                     }
                 }
                 .padding(18)

@@ -937,3 +937,120 @@ approving SwiftTerm.
 - The window snapshot recorder doesn't capture the terminal's drawing (`GITFUSE_DEBUG_TERMINAL` also writes
   `terminal.png` and the visible text next to the snapshots).
 - GitFuse menu shortcuts (⌘K, ⌃⌘…) win over the terminal's own key bindings, as in VS Code.
+
+## Branch popup, commit actions, tags and History filters (2026-11-08)
+
+Owner (Android Studio screenshots): "I need all these functionalities: cherry-pick, revert etc." Answers: q1 A (reset /
+undo commit / edit message only for unpushed commits; Revert for pushed ones), q2 B (interactive rebase next round),
+q3 A (Check Out a revision defaults to a new branch there).
+
+### Built
+- **Commit menu in History** (right-click a commit): Copy Hash / Subject; Cherry-Pick onto the current branch (commits
+  not on it; merges with `-m 1`) or Revert Commit (commits on it); Check Out This Commit…; Show Diff with Working Tree;
+  Reset <branch> to Here… (sheet: soft / mixed (default) / keep / hard, listing the commits taken off); Undo Commit…
+  (`reset --soft HEAD~1`); Edit Commit Message… (`commit --amend --only -m`); Push up to Here… (`push origin
+  <hash>:refs/heads/<branch>`); New Branch Here…; New Tag Here…; Save as Patch… (`format-patch -1 -o <folder>`).
+  Unpushed commits carry an ↑ mark.
+- **Only unpushed commits are rewritten** (`HistoryRewriteCheck`: `rev-list --count base..HEAD` with and without
+  `--not --remotes`). Otherwise a sheet explains why, and Undo Commit offers "Revert Instead…".
+- **Branch menu** (same items in Branches, History's branch list and the toolbar popup, `BranchMenuItems`): switch,
+  check out / update from a remote branch, new branch from it, switch-and-rebase onto the current branch, Compare with
+  <current> (commits each side has + file diff), Show Diff with Working Tree, merge, rebase, push / push as new branch,
+  update, Rename…, Tracked Branch… (`branch --set-upstream-to` / `--unset-upstream`), Show History, delete (local), and
+  delete on the remote (`push --delete`, destructive confirmation).
+- **Tags**: listed in Branches, History and the popup (`TagLoader`); check out, new branch from, compare, push
+  (`push origin refs/tags/<name>`), delete, delete on the remote; New Tag (lightweight, or annotated with a message,
+  optionally pushed in the same plan).
+- **Toolbar branch popup** (click the branch name, ⌥⌘B "Branches and Tags…"): search, a repository picker when there
+  are submodules (sidebar selection by default), Pull / Push / New Branch / Check Out Tag or Revision / Show History,
+  then local, remote and tag rows; each row opens its menu.
+- **Check Out Tag or Revision…** (popup, Branches header, Project menu): anything git understands, checked live
+  (`rev-parse --verify --end-of-options <x>^{commit}`); "Create a branch there" (default) or "Just look around (detached)".
+- **History**: branches/tags list at the left (click to show that branch's history; toggle with the sidebar button),
+  filters for Branch / Author (anyone, me, frequent authors) / Date / Path, and a search that asks git (`--grep -i -F`,
+  plus a typed hash finds that commit), so it covers commits not loaded yet. Changes list: "Show History of This File".
+- **Undo** knows resets: `reset --mixed` is undone with `--mixed`, keep/hard with `--keep`, soft / Undo Commit /
+  amend with `--soft` (all verified to restore the exact state in tests).
+- Plan-card notes: uncommitted changes, detached HEAD for new commits, and "Submodules stay where they are … use Sync
+  Submodules" for actions that change a parent's files. Command explanations for revert, reset modes, tag, amend,
+  format-patch, push --delete, branch -m.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Rewriting pushed commits | Refused with an explanation; Revert offered (q1 A) |
+| Reset default | `--mixed` (nothing lost); `--hard` needs the destructive confirmation |
+| Interactive rebase (squash / fixup / drop / reword older / reorder) | Next round (q2 B) |
+| Check Out a revision | New branch there by default; detached is the second choice (q3 A) |
+| Remote branch / tag deletion | Offered (Android Studio has it), always behind the destructive confirmation |
+| Compare | Two-dot file diff (`diff HEAD other`), labelled with its direction; both commit lists |
+
+### Verified
+- 199 core tests (12 new in `RefActionTests`: revert/cherry-pick incl. merges, every reset mode, undo commit + edit
+  message, the pushed check and marks, push up to, patches, revisions, rename/track/rebase/remote delete, tags,
+  History filters, comparisons, undoing resets, classification).
+- Test copy on the fixtures: History with the branch list, ↑ marks and filters; the branch popup; Reset sheet; Compare
+  sheet; Undo Commit run end to end (commit off, change staged, undo point saved).
+
+### Known issues / next
+- Alerts and the popup's glass don't render in window snapshots.
+
+### Manual checklist
+1. Click the branch name in the toolbar: search "rel", open release/1.0 › Compare with feature/login.
+2. History: right-click your newest unpushed commit › Undo Commit… › Run; the change is staged; Undo (⌥⌘Z) brings it back.
+3. Right-click a pushed commit › Reset … to Here… is refused with an explanation; Revert Commit works instead.
+4. History › Author › Me; Date › Last 7 days; Path › Choose File…; type part of a message or a hash in the search.
+5. Branches: right-click a tag › Push to origin; right-click a local branch › Rename… / Tracked Branch….
+6. Check Out Tag or Revision… › `v1.0` › Create a branch there.
+
+## Interactive rebase (2026-11-09)
+
+Owner: "do it" (the round deferred as q2 B): squash, fixup, drop, reorder and editing older messages.
+
+### Built
+- **Editor** (`InteractiveRebaseSheet`): the unpushed commits from the chosen one up to HEAD, newest at the top like
+  History. Per commit: Keep / Squash ↓ / Fixup ↓ (into the commit below) / Drop; drag or ▲▼ to reorder; the message
+  of the selected commit (or of the combined commit, pre-filled with git's combined text) is editable, "Use the
+  Original" undoes that. It checks the list (nothing older to squash into, all dropped, empty message) and refuses
+  while the repository has uncommitted changes (git would), with a Stash… button.
+- **History commit menu** (unpushed commits): Edit Commit Message… (older commits; the latest still uses amend),
+  Squash into the Commit Before…, Fixup into the Commit Before…, Drop Commit…, Interactively Rebase from Here….
+  Each opens the editor with that change already set up.
+- **How it runs** (`InteractiveRebase` in GitFuseCore): one plan step,
+  `GIT_EDITOR=true GIT_SEQUENCE_EDITOR='cp <todo file>' git rebase --interactive <base>` (`--root` from the first
+  commit). The todo list is shown on the plan card. A new message is applied with
+  `exec git commit --amend --only --quiet --cleanup=strip -F <message file>` right after its commit (or its squash
+  group). The files live in `~/Library/Caches/com.aswinranjith.GitFuse/rebase/<id>/` (no spaces in the path, so the
+  command stays readable); removed when the rebase succeeds, older ones after a week.
+- Loading refuses pushed commits (q1 A), merge commits in the range (rebase -i would flatten them), commits not on
+  the current branch, and more than 300 commits.
+- Undo restores the branch with `reset --keep` (rebase is a HEAD mover). A rebase that stops on a conflict continues
+  or aborts through the existing conflict banner.
+- Plan cards now show per-command variables (`GIT_EDITOR=true …`) on their own line, so the line is exactly what runs
+  (this also applies to Continue rebase / cherry-pick / revert).
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Feeding git the list | `GIT_SEQUENCE_EDITOR` copying GitFuse's file (the todo is shown); no editor ever opens |
+| Rewording | `pick` + `exec git commit --amend --only -F <file>` (a `reword` line would need an editor) |
+| Squash message | git's combined message unless edited in the editor |
+| Order shown | Newest at the top (like History); the plan card shows git's order (oldest first) |
+| Dirty working tree | Refused in the editor with Stash… (no `--autostash`) |
+| Merge commits in range | Not offered |
+
+### Verified
+- 205 core tests (6 new in `InteractiveRebaseTests`: loading and refusals, squash + fixup + new message in one go
+  (same tree, fewer commits), drop, reorder with an older reword, `--root`, problems, undo).
+- Test copy on the fixtures: the editor (squash preset), the plan card before running (variables line, todo list),
+  and a squash run end to end (two commits became one with both messages; undo point saved; todo files removed).
+
+### Manual checklist
+1. History: right-click your newest unpushed commit › Squash into the Commit Before… › edit the combined message ›
+   Continue › Run. Then ⌥⌘Z undoes it.
+2. Right-click an older unpushed commit › Edit Commit Message… › type › Continue: the plan card shows the
+   `exec git commit --amend …` line in the todo list.
+3. Interactively Rebase from Here… › drag a commit up, set one to Drop › Continue › Run.
+4. With an uncommitted change, the editor's Continue is disabled and offers Stash….
+5. Right-click a pushed commit: none of these items appear (Revert Commit is there instead).
+

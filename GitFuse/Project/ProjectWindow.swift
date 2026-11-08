@@ -115,13 +115,8 @@ struct ProjectWindow: View {
                         .layoutPriority(1)
                     if let head = session.head {
                         // Fixed size, shortened by hand: a flexible-width text got squeezed and clipped by the
-                        // capsule's trailing edge.
-                        Text(Self.toolbarBranch(head.label))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .help(subtitle)
+                        // capsule's trailing edge. Clicking it opens the branch popup.
+                        ToolbarBranchButton(session: session, label: Self.toolbarBranch(head.label), help: subtitle)
                     }
                 }
                 .padding(.trailing, 6)
@@ -186,6 +181,63 @@ struct ProjectWindow: View {
                             host.cacheDisplay(in: host.bounds, to: bitmap)
                             try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder + "/terminal.png"))
                         }
+                    }
+                }
+            }
+            // GITFUSE_DEBUG_BRANCH_POPOVER=<project>: opens the toolbar's branch popup.
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_BRANCH_POPOVER"] == session.name {
+                Task {
+                    for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(1))
+                    session.showsBranchPopover = true
+                }
+            }
+            // GITFUSE_DEBUG_REF_SHEET=<project>:<repo>:reset|checkout|tag|edit|rename|compare|worktree|newbranch|revert|undo|rebase|squash|drop[:<revision>][:continue|:run]
+            // opens that sheet or plan card; :continue presses the rebase editor's Continue, :run also presses Run.
+            let refSheet = (ProcessInfo.processInfo.environment["GITFUSE_DEBUG_REF_SHEET"] ?? "").split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            if refSheet.count >= 3, refSheet[0] == session.name {
+                let repository = refSheet[1], revision = refSheet.count > 3 ? refSheet[3] : "HEAD~1"
+                Task {
+                    for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(1))
+                    switch refSheet[2] {
+                    case "reset": session.beginReset(to: revision, label: revision, in: repository)
+                    case "checkout": session.show(.checkoutRevision(repository: repository, revision: revision))
+                    case "tag": session.show(.newTag(repository: repository, commit: revision, label: revision))
+                    case "edit": session.beginEditMessage(in: repository, parent: "HEAD~1")
+                    case "rename": session.show(.rename(repository: repository, branch: revision))
+                    case "newbranch": session.show(.newBranch(repository: repository, startPoint: revision))
+                    case "compare": session.show(.compare(repository: repository, target: .revisions(base: "HEAD", other: revision),
+                                                          title: "\(revision) compared with HEAD"))
+                    case "worktree": session.show(.compare(repository: repository, target: .workingTree(revision: revision),
+                                                           title: "Your files compared with \(revision)"))
+                    case "revert": session.present(.revert(commit: revision, subject: revision, isMerge: false), in: repository)
+                    case "rebase", "squash", "drop":
+                        // From <revision>; squash/drop set up the newest commit (squash: into the one before it).
+                        let runner = session.appModelRunner!
+                        let context = ActionContext(.background("Debug"), recorder: session.log)
+                        if let from = await RevisionResolver.resolve(revision, repository: repository, root: session.root, runner: runner, action: context),
+                           let head = await RevisionResolver.resolve("HEAD", repository: repository, root: session.root, runner: runner, action: context) {
+                            let preset: RebasePreset? = switch refSheet[2] {
+                            case "squash": .action(hash: head.hash, .squash)
+                            case "drop": .action(hash: head.hash, .drop)
+                            default: nil
+                            }
+                            session.beginInteractiveRebase(from: from.hash, in: repository, preset: preset)
+                        }
+                    case "undo":
+                        if let commit = try? await HistoryLoader.load(repository: repository, root: session.root, runner: session.appModelRunner!,
+                                                                      allBranches: false, limit: 1,
+                                                                      action: ActionContext(.background("Debug"), recorder: session.log)).get().first {
+                            session.beginUndoCommit(commit, in: repository)
+                        }
+                    default: break
+                    }
+                    // A last ":run" presses Run on the plan card (never confirms destructive steps).
+                    if refSheet.last == "run" {
+                        for _ in 0..<150 where session.actionPlan == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                        try? await Task.sleep(for: .seconds(2))
+                        await session.actionPlan?.run()
                     }
                 }
             }
@@ -271,6 +323,14 @@ struct ProjectWindow: View {
         .sheet(item: $session.actionPlan) { model in
             ActionPlanSheet(model: model) { session.actionPlan = nil }
                 .interactiveDismissDisabled(model.phase == .running)
+        }
+        .sheet(item: $session.refSheet) { sheet in
+            RefSheetView(sheet: sheet, session: session) { session.refSheet = nil }
+        }
+        .onChange(of: session.requestedMode) { _, mode in
+            guard let mode else { return }
+            mainMode = mode
+            session.requestedMode = nil
         }
         .focusedSceneValue(\.mainMode, $mainMode)
         .focusedSceneValue(\.projectSession, session)

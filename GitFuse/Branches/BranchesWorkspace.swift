@@ -29,7 +29,7 @@ struct BranchesWorkspace: View {
     @State private var commits: [CommitSummary] = []
     @State private var menu: DropMenu?
     @State private var targeted: String?
-    @State private var showsNewBranch = false
+    @State private var tags: [TagInfo] = []
     @State private var isLoading = false
 
     private var repository: String {
@@ -56,6 +56,7 @@ struct BranchesWorkspace: View {
                         column("Local", branches.filter { $0.kind == .local })
                         column(remoteTitle, branches.filter { $0.kind == .remote })
                     }
+                    tagsSection
                     commitsSection
                     submodulesSection
                 }
@@ -73,11 +74,6 @@ struct BranchesWorkspace: View {
             picked = nil
             return .handled
         }
-        .sheet(isPresented: $showsNewBranch) {
-            NewBranchSheet(session: session, repository: repository, branches: branches, startPoint: focusBranch?.name) {
-                showsNewBranch = false
-            }
-        }
     }
 
     private var remoteTitle: String {
@@ -92,7 +88,13 @@ struct BranchesWorkspace: View {
             if isLoading { ProgressView().controlSize(.small) }
             Spacer()
             Button {
-                showsNewBranch = true
+                session.show(.checkoutRevision(repository: repository, revision: ""))
+            } label: {
+                Label("Check Out Tag or Revision…", systemImage: "scope")
+            }
+            .help("Check out any commit, tag or branch by name or hash")
+            Button {
+                session.show(.newBranch(repository: repository, startPoint: nil))
             } label: {
                 Label("New Branch…", systemImage: "plus")
             }
@@ -149,50 +151,40 @@ struct BranchesWorkspace: View {
         Binding(get: { menu?.targetID == id ? menu : nil }, set: { if $0 == nil, menu?.targetID == id { menu = nil } })
     }
 
-    @ViewBuilder
     private func contextMenu(_ branch: BranchInfo) -> some View {
-        let head = branches.first(where: \.isHead)
-        if branch.kind == .local, !branch.isHead {
-            Button("Switch to \(branch.name)") { present(.switchTo(branch: branch.name)) }
-        }
-        if branch.kind == .remote, let local = branch.nameOnRemote {
-            if branches.contains(where: { $0.kind == .local && $0.name == local }) {
-                Button("Update \(local) from \(branch.name)") {
-                    present(.update(branch: local, from: branch.name, isCurrent: head?.name == local))
+        BranchMenuItems(branch: branch, branches: branches, repository: repository, session: session)
+    }
+
+    // MARK: Tags
+
+    @ViewBuilder
+    private var tagsSection: some View {
+        if !tags.isEmpty {
+            let remote = ProjectSession.defaultRemote(branches)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("Tags · \(tags.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("right-click a tag to check it out, push or delete it").font(.caption).foregroundStyle(.secondary)
                 }
-            } else {
-                Button("Check Out as \(local)") { present(.checkoutRemote(remoteBranch: branch.name, localName: local)) }
-            }
-        }
-        if let head, !branch.isHead {
-            Divider()
-            Button("Merge \(branch.name) into \(head.name)") { present(.merge(source: branch.name)) }
-            Button("Rebase \(head.name) onto \(branch.name)") { present(.rebase(onto: branch.name)) }
-        }
-        if branch.kind == .local {
-            Divider()
-            if let upstream = branch.upstream, (branch.ahead ?? 0) > 0 || branch.isHead {
-                Button("Push to \(upstream)") {
-                    let remote = upstream.split(separator: "/").first.map(String.init) ?? "origin"
-                    present(.push(branch: branch.name, remote: remote, remoteBranch: String(upstream.dropFirst(remote.count + 1)),
-                                  setUpstream: false))
+                FlowLayout(spacing: 8, lineSpacing: 8) {
+                    ForEach(tags.prefix(60)) { tag in
+                        HStack(spacing: 5) {
+                            Image(systemName: "tag").foregroundStyle(.orange)
+                            Text(tag.name).font(.callout.monospaced().weight(.semibold))
+                            Text(tag.commit.prefix(7)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(nsColor: .separatorColor)))
+                        .contentShape(Rectangle())
+                        .help("\(tag.isAnnotated ? "Annotated tag" : "Tag") on \(tag.commit.prefix(7)): \(tag.subject)")
+                        .contextMenu { TagMenuItems(tag: tag, remote: remote, repository: repository, session: session) }
+                    }
+                    if tags.count > 60 {
+                        Text("+\(tags.count - 60) more in History").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-            } else if branch.upstream == nil {
-                Button("Push as New Branch") { present(.push(branch: branch.name, remote: "origin", remoteBranch: branch.name, setUpstream: true)) }
-            }
-            if let upstream = branch.upstream, (branch.behind ?? 0) > 0 {
-                Button("Update from \(upstream)") { present(.update(branch: branch.name, from: upstream, isCurrent: branch.isHead)) }
             }
         }
-        Divider()
-        Button("New Branch from Here…") {
-            focusBranch = branch
-            showsNewBranch = true
-        }
-        if branch.kind == .local, !branch.isHead {
-            Button("Delete \(branch.name)…", role: .destructive) { present(.delete(branch: branch.name, force: false)) }
-        }
-        Button("Copy Name") { Pasteboard.copy(branch.name) }
     }
 
     // MARK: Commits and submodules
@@ -222,6 +214,7 @@ struct BranchesWorkspace: View {
                         .onTapGesture { tapped(.commit(commit)) }
                         .contextMenu {
                             Button("Cherry-pick onto \(head.name)") { present(.cherryPick(commit: commit.hash, subject: commit.subject)) }
+                            Button("New Branch Here…") { session.show(.newBranch(repository: repository, startPoint: commit.hash)) }
                             Button("Copy Hash") { Pasteboard.copy(commit.hash) }
                         }
                     }
@@ -375,53 +368,7 @@ struct BranchesWorkspace: View {
     }
 
     private func present(_ action: BranchAction) {
-        let plan = BranchPlanner.plan(action, repository: repository, root: session.root, repositoryName: repositoryName)
-        let model = ActionPlan(plan: plan, summary: Self.summary(action), notes: notes(for: action), session: session)
-        if case .delete(let branch, false) = action {
-            model.alternative = ("Delete Anyway…", { [session] in
-                session.actionPlan = nil
-                Task {
-                    try? await Task.sleep(for: .milliseconds(300))
-                    let force = BranchPlanner.plan(.delete(branch: branch, force: true), repository: repository, root: session.root,
-                                                   repositoryName: repositoryName)
-                    session.actionPlan = ActionPlan(plan: force, summary: "git refused because \(branch) has commits that aren't merged anywhere. "
-                                                    + "Deleting it anyway can lose them.", session: session)
-                }
-            })
-        }
-        session.actionPlan = model
-        Task {
-            guard let runner = session.appModelRunner else { return }
-            model.prediction = await BranchPlanner.predict(action, repository: repository, root: session.root, runner: runner,
-                                                           context: ActionContext(.background("Predict \(plan.title)"), recorder: session.log))
-        }
-    }
-
-    private func notes(for action: BranchAction) -> [String] {
-        guard session.status?.statuses[repository]?.isClean == false else { return [] }
-        switch action {
-        case .switchTo, .switchAndMerge, .checkoutRemote, .merge, .rebase, .cherryPick:
-            return ["You have uncommitted changes. git keeps them if they don't clash, and refuses otherwise (nothing is lost)."]
-        default:
-            return []
-        }
-    }
-
-    static func summary(_ action: BranchAction) -> String {
-        switch action {
-        case .merge(let source): "Keeps both histories; adds a merge commit unless it's a fast-forward."
-        case .rebase(let onto): "Puts your commits on top of \(onto), rewriting them. Only for commits you haven't pushed."
-        case .fastForward(let to): "Moves the current branch to \(to). Only possible if it's strictly behind."
-        case .switchAndMerge(_, let target): "Switches to \(target), then merges."
-        case .push(let branch, let remote, _, let setUpstream): "Sends \(branch) to \(remote)\(setUpstream ? " and tracks it" : ""). Never forced."
-        case .update(let branch, let from, _): "Fast-forwards \(branch) to \(from). Refuses if they've diverged."
-        case .cherryPick(_, let subject): "Copies “\(subject)” onto the current branch as a new commit."
-        case .switchTo(let branch): "Makes \(branch) the current branch."
-        case .checkoutRemote(let remoteBranch, let localName): "Creates \(localName) from \(remoteBranch) and switches to it."
-        case .create(let name, _, _, let alsoIn): alsoIn.isEmpty ? "Creates \(name)." : "Creates \(name) here and in \(alsoIn.count) submodule\(alsoIn.count == 1 ? "" : "s")."
-        case .delete(let branch, _): "Removes the local branch \(branch). Its remote branch (if any) stays."
-        case .bumpSubmodule(let submodule, _, let parent): "Moves \(submodule) to the newest commit on its remote and stages it in \(parent.isEmpty ? "the parent" : parent)."
-        }
+        session.present(action, in: repository)
     }
 
     private func bump(_ path: String) {
@@ -433,8 +380,9 @@ struct BranchesWorkspace: View {
         guard let runner = session.appModelRunner else { return }
         isLoading = true
         defer { isLoading = false }
-        branches = await BranchLoader.load(repository: repository, root: session.root, runner: runner,
-                                           action: ActionContext(.background("Load branches of \(repositoryName)"), recorder: session.log))
+        let context = ActionContext(.background("Load branches of \(repositoryName)"), recorder: session.log)
+        branches = await BranchLoader.load(repository: repository, root: session.root, runner: runner, action: context)
+        tags = await TagLoader.load(repository: repository, root: session.root, runner: runner, action: context)
         if let focus = focusBranch { focusBranch = branches.first { $0.id == focus.id } }
         if focusBranch == nil { focusBranch = branches.first { $0.kind == .local && !$0.isHead } ?? branches.first { !$0.isHead } }
         #if DEBUG
@@ -473,7 +421,7 @@ private struct DropMenuView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title(action)).fontWeight(.semibold)
-                        Text(BranchesWorkspace.summary(action)).font(.caption).foregroundStyle(.secondary)
+                        Text(action.summary).font(.caption).foregroundStyle(.secondary)
                         if let prediction = predictions[action] { PredictionLabel(prediction: prediction).font(.caption) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -498,18 +446,7 @@ private struct DropMenuView: View {
         }
     }
 
-    private func title(_ action: BranchAction) -> String {
-        switch action {
-        case .merge(let source): "Merge \(source) into the current branch"
-        case .rebase(let onto): "Rebase the current branch onto \(onto)"
-        case .fastForward(let to): "Fast-forward to \(to)"
-        case .switchAndMerge(let source, let target): "Switch to \(target) and merge \(source)"
-        case .push(let branch, let remote, let remoteBranch, _): "Push \(branch) to \(remote)/\(remoteBranch)"
-        case .update(let branch, let from, _): "Update \(branch) from \(from)"
-        case .cherryPick(let commit, _): "Cherry-pick \(commit.prefix(7))"
-        default: "\(action)"
-        }
-    }
+    private func title(_ action: BranchAction) -> String { action.menuTitle }
 }
 
 private struct BranchCard: View {
@@ -591,63 +528,5 @@ private struct GestureHelp: View {
             }
         }
         .font(.callout)
-    }
-}
-
-/// New branch: name, start point, switch to it, and optionally the same branch in submodules.
-private struct NewBranchSheet: View {
-    let session: ProjectSession
-    let repository: String
-    let branches: [BranchInfo]
-    let startPoint: String?
-    let close: () -> Void
-    @State private var name = ""
-    @State private var start = ""
-    @State private var switchToIt = true
-    @State private var alsoIn: Set<String> = []
-
-    var body: some View {
-        let submodules = session.graph?.depthFirst.filter { $0.isInitialized && $0.path != repository
-            && (repository.isEmpty || $0.path.hasPrefix(repository + "/")) }.map(\.path) ?? []
-        VStack(alignment: .leading, spacing: 14) {
-            Text("New branch in \(repository.isEmpty ? session.name : repository)").font(.headline)
-            TextField("feature/name", text: $name).textFieldStyle(.roundedBorder)
-            Picker("Start from", selection: $start) {
-                Text("Current commit (HEAD)").tag("")
-                ForEach(branches) { branch in Text(branch.name).tag(branch.name) }
-            }
-            Toggle("Switch to it", isOn: $switchToIt)
-            if !submodules.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Also create it (at their current commit) in:").font(.callout).foregroundStyle(.secondary)
-                    ForEach(submodules, id: \.self) { path in
-                        Toggle(path, isOn: Binding(get: { alsoIn.contains(path) },
-                                                   set: { if $0 { alsoIn.insert(path) } else { alsoIn.remove(path) } }))
-                            .toggleStyle(.checkbox)
-                    }
-                }
-            }
-            HStack {
-                Spacer()
-                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
-                Button("Continue…") {
-                    let action = BranchAction.create(name: name.trimmingCharacters(in: .whitespaces), startPoint: start.isEmpty ? nil : start,
-                                                     switchToIt: switchToIt, alsoIn: submodules.filter(alsoIn.contains))
-                    let plan = BranchPlanner.plan(action, repository: repository, root: session.root,
-                                                  repositoryName: repository.isEmpty ? session.name : repository)
-                    close()
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(300))
-                        session.actionPlan = ActionPlan(plan: plan, summary: BranchesWorkspace.summary(action), session: session)
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || name.contains(" "))
-            }
-        }
-        .padding(20)
-        .frame(width: 440)
-        .onAppear { start = startPoint ?? "" }
     }
 }

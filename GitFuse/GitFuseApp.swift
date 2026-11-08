@@ -243,6 +243,15 @@ private struct AppCommands: Commands {
             Button("Set Up Submodules…") { session?.beginSync(.setUp, scope: .some(nil)) }
                 .disabled(session?.assessment == nil || (session?.graph?.summary.uninitialized.isEmpty ?? true))
             Divider()
+            Button("Branches and Tags…") { session?.showsBranchPopover = true }
+                .keyboardShortcut("b", modifiers: [.command, .option])
+                .disabled(session?.assessment == nil || session?.head == nil)
+            Button("New Branch…") { if let session { session.show(.newBranch(repository: session.actionScope ?? "", startPoint: nil)) } }
+                .disabled(session?.assessment == nil)
+            Button("Check Out Tag or Revision…") {
+                if let session { session.show(.checkoutRevision(repository: session.actionScope ?? "", revision: "")) }
+            }
+            .disabled(session?.assessment == nil)
             Button("Stash…") { session?.showsStash = true }
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 .disabled(session?.assessment == nil)

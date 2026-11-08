@@ -22,16 +22,76 @@ public struct HistoryRef: Hashable, Sendable {
     public var kind: Kind
 }
 
+/// Which commits History lists: whose history, and the filters (each one is a `git log` option).
+public struct HistoryQuery: Hashable, Sendable {
+    public enum Revisions: Hashable, Sendable {
+        /// The current branch (HEAD).
+        case head
+        /// Every local and remote branch and tag.
+        case all
+        /// One branch, tag or commit.
+        case ref(String)
+    }
+
+    public var revisions: Revisions
+    /// `--author`: part of the author's name or email (case-insensitive).
+    public var author: String?
+    /// `--since`.
+    public var since: Date?
+    /// `--grep`: part of the commit message (case-insensitive). A hash typed here also finds that commit.
+    public var text: String?
+    /// Only commits that changed these paths (relative to the repository).
+    public var paths: [String]
+
+    public init(revisions: Revisions = .head, author: String? = nil, since: Date? = nil, text: String? = nil, paths: [String] = []) {
+        self.revisions = revisions
+        self.author = author
+        self.since = since
+        self.text = text
+        self.paths = paths
+    }
+
+    /// Filters that hide commits, so the graph's lines wouldn't connect.
+    public var hidesCommits: Bool { author != nil || since != nil || text != nil || !paths.isEmpty }
+
+    /// The `git log` options and revisions (before `--` and the paths).
+    var logArguments: [String] {
+        var arguments: [String] = []
+        if let author { arguments.append("--author=\(author)") }
+        if let text { arguments.append("--grep=\(text)") }
+        if author != nil || text != nil { arguments += ["--regexp-ignore-case", "--fixed-strings"] }
+        if let since { arguments.append("--since=\(Int(since.timeIntervalSince1970))") }
+        switch revisions {
+        case .head: arguments.append("HEAD")
+        case .all: arguments += ["--branches", "--remotes", "--tags", "HEAD"]
+        case .ref(let name): arguments += ["--end-of-options", name]
+        }
+        return arguments
+    }
+
+    /// Text that looks like (part of) a commit hash.
+    var hashLikeText: String? {
+        guard let text, (4...40).contains(text.count), text.allSatisfy(\.isHexDigit) else { return nil }
+        return text.lowercased()
+    }
+}
+
 /// Reads history with machine formats only (`log -z --format=` with unit separators, `for-each-ref`).
 public enum HistoryLoader {
     public static let pageSize = 200
+    static let format = "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s"
 
     public static func load(repository: String, root: URL, runner: GitRunner, allBranches: Bool, skip: Int = 0,
                             limit: Int = pageSize, action: ActionContext) async -> Result<[HistoryCommit], GitCommandError> {
+        await load(repository: repository, root: root, runner: runner, query: HistoryQuery(revisions: allBranches ? .all : .head),
+                   skip: skip, limit: limit, action: action)
+    }
+
+    public static func load(repository: String, root: URL, runner: GitRunner, query: HistoryQuery, skip: Int = 0,
+                            limit: Int = pageSize, action: ActionContext) async -> Result<[HistoryCommit], GitCommandError> {
         let reader = GitReader(runner: runner, root: root, action: action)
-        let arguments = ["log", "--no-show-signature", "--no-color", "-z", "--topo-order",
-                         "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s", "--skip=\(skip)", "-n", "\(limit)",
-                         allBranches ? "--branches" : "HEAD"] + (allBranches ? ["--remotes", "--tags", "HEAD"] : []) + ["--"]
+        let arguments = ["--literal-pathspecs", "log", "--no-show-signature", "--no-color", "-z", "--topo-order", format,
+                         "--skip=\(skip)", "-n", "\(limit)"] + query.logArguments + ["--"] + query.paths
         guard let result = await reader.run(repository, arguments, accepted: [0, 128]) else {
             return .failure(GitCommandError(commandLine: "", message: "git log was refused"))
         }
@@ -41,7 +101,20 @@ public enum HistoryLoader {
             return .failure(GitCommandError(result, fallback: "git log failed"))
         }
         let refs = await self.refs(repository: repository, reader: reader)
-        let commits = result.stdout.split(separator: 0).compactMap { record -> HistoryCommit? in
+        var commits = parse(result.stdout, refs: refs)
+        // Searching for a hash: put that commit first (its message rarely contains its own hash).
+        if skip == 0, let hash = query.hashLikeText,
+           let found = await reader.run(repository, ["log", "--no-show-signature", "--no-color", "-z", format, "-n", "1",
+                                                     "--end-of-options", hash + "^{commit}", "--"], accepted: [0, 128]),
+           found.succeeded, let commit = parse(found.stdout, refs: refs).first {
+            commits.removeAll { $0.hash == commit.hash }
+            commits.insert(commit, at: 0)
+        }
+        return .success(commits)
+    }
+
+    static func parse(_ output: Data, refs: [String: [HistoryRef]]) -> [HistoryCommit] {
+        output.split(separator: 0).compactMap { record -> HistoryCommit? in
             let fields = record.split(separator: 0x1F, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
             guard fields.count == 6, let seconds = TimeInterval(fields[4]) else { return nil }
             let hash = fields[0].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,7 +122,20 @@ public enum HistoryLoader {
                                  email: fields[3], date: Date(timeIntervalSince1970: seconds), subject: fields[5],
                                  refs: refs[hash] ?? [])
         }
-        return .success(commits)
+    }
+
+    /// What the commit menu needs to know: which commits are on the current branch, and which of those aren't on any
+    /// remote yet (only those can be rewritten). Looks at most `depth` commits back.
+    public static func marks(repository: String, root: URL, runner: GitRunner, depth: Int = 2000,
+                             action: ActionContext) async -> HistoryMarks {
+        let reader = GitReader(runner: runner, root: root, action: action)
+        func hashes(_ arguments: [String]) async -> Set<String> {
+            Set((await reader.text(repository, arguments))?.split(separator: "\n").map(String.init) ?? [])
+        }
+        let head = await reader.text(repository, ["rev-parse", "--verify", "--quiet", "HEAD"])
+        guard head != nil else { return HistoryMarks() }
+        return HistoryMarks(head: head, onHead: await hashes(["rev-list", "-n", "\(depth)", "HEAD"]),
+                            unpushed: await hashes(["rev-list", "-n", "\(depth)", "HEAD", "--not", "--remotes"]))
     }
 
     /// Commit hash → names pointing at it. GitFuse's own refs (undo snapshots) are left out.
@@ -77,6 +163,17 @@ public enum HistoryLoader {
             refs[target, default: []].append(ref)
         }
         return refs.mapValues { $0.sorted { ($0.kind == .head ? 0 : 1, $0.name) < ($1.kind == .head ? 0 : 1, $1.name) } }
+    }
+
+    /// A commit's full message (`show -s --format=%B`).
+    public static func message(of revision: String, repository: String, root: URL, runner: GitRunner, action: ActionContext) async -> String? {
+        await GitReader(runner: runner, root: root, action: action)
+            .text(repository, ["show", "-s", "--no-show-signature", "--format=%B", "--end-of-options", revision, "--"])
+    }
+
+    /// The account's git name (`config --get user.name`), for History's "Me" author filter.
+    public static func userName(repository: String, root: URL, runner: GitRunner, action: ActionContext) async -> String? {
+        await GitReader(runner: runner, root: root, action: action).config(repository, "user.name")
     }
 
     /// The full message, and the commit's changes against its first parent (or everything for a root commit).
@@ -116,6 +213,21 @@ public enum HistoryLoader {
     private static func gitlinkCommit(_ text: String) -> String? {
         guard text.hasPrefix("Subproject commit ") else { return nil }
         return String(text.dropFirst("Subproject commit ".count).prefix(40))
+    }
+}
+
+/// See `HistoryLoader.marks`.
+public struct HistoryMarks: Hashable, Sendable {
+    public var head: String?
+    /// Commits reachable from HEAD (up to the depth looked at).
+    public var onHead: Set<String> = []
+    /// Commits reachable from HEAD that no remote-tracking branch has.
+    public var unpushed: Set<String> = []
+
+    public init(head: String? = nil, onHead: Set<String> = [], unpushed: Set<String> = []) {
+        self.head = head
+        self.onHead = onHead
+        self.unpushed = unpushed
     }
 }
 

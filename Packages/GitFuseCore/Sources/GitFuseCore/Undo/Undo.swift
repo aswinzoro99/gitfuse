@@ -18,6 +18,8 @@ public struct UndoPoint: Codable, Hashable, Identifiable, Sendable {
         public var afterWasOnRemote: Bool
         /// Commits only: undo with `reset --soft` so the changes come back staged. Otherwise `reset --keep`.
         public var commitOnly: Bool
+        /// Set when the plan was a `reset --mixed`: undo it the same way, so the index matches the restored commit.
+        public var undoResetMode: String? = nil
 
         public var moved: Bool { after != nil && (after != before || afterBranch != beforeBranch) }
     }
@@ -51,11 +53,18 @@ public enum UndoPlanner {
         var result: [String] = []
         // Continuing or aborting an operation that's already in progress isn't a new change to undo.
         let inProgress: Set<String> = ["--continue", "--abort", "--skip", "--quit"]
-        for step in plan.steps where headMovers.contains(subcommand(step)) && !result.contains(step.repository)
+        for step in plan.steps where movesHead(step) && !result.contains(step.repository)
             && inProgress.isDisjoint(with: step.arguments) {
             result.append(step.repository)
         }
         return result.sorted { depth($0) != depth($1) ? depth($0) < depth($1) : $0 < $1 }
+    }
+
+    /// A head-moving subcommand, or a `reset` to a commit (`reset -- <paths>` only unstages).
+    static func movesHead(_ step: PlanStep) -> Bool {
+        let name = subcommand(step)
+        if name == "reset" { return step.classification.commandClass == .historyOrRemote }
+        return headMovers.contains(name)
     }
 
     /// The git subcommand, past global options like `--literal-pathspecs`.
@@ -86,10 +95,15 @@ public enum UndoPlanner {
                 .flatMap { $0.succeeded ? String(decoding: $0.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) : nil }
             let branches = (await reader.text(repository, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]))?
                 .split(separator: "\n").map(String.init) ?? []
-            let subcommands = Set(plan.steps.filter { $0.repository == repository }.map(subcommand))
+            let steps = plan.steps.filter { $0.repository == repository }
+            let subcommands = Set(steps.map(subcommand))
+            // Resets that throw changes away (or keep them only in the files) can't be undone with `reset --soft`.
+            let resets = steps.filter { subcommand($0) == "reset" && movesHead($0) }.flatMap(\.arguments)
+            let rewritesFiles = resets.contains { ["--keep", "--hard", "--merge"].contains($0) }
             repos.append(UndoPoint.Repo(repository: repository, parent: graph[repository]?.parentPath, before: head, beforeBranch: branch.flatMap { $0.isEmpty ? nil : $0 },
                                         branchesBefore: branches, after: nil, afterBranch: nil, afterWasOnRemote: false,
-                                        commitOnly: subcommands.isSubset(of: commitCompanions)))
+                                        commitOnly: subcommands.isSubset(of: commitCompanions) && !rewritesFiles && !resets.contains("--mixed"),
+                                        undoResetMode: resets.contains("--mixed") ? "--mixed" : nil))
         }
         return repos.isEmpty ? nil : UndoPoint(id: id, title: title, date: .now, repos: repos)
     }
@@ -169,15 +183,17 @@ public enum UndoPlanner {
         let stages = moved.map { repo -> PlanStage in
             let name = repo.repository.isEmpty ? rootName : repo.repository
             let short = String(repo.before.prefix(7))
-            var steps = [PlanStep(repository: repo.repository, arguments: ["reset", repo.commitOnly ? "--soft" : "--keep", short],
-                                  explanation: repo.commitOnly
-                                      ? "Move \(name) back to \(short). The commit's changes come back staged."
-                                      : "Move \(name) back to \(short), keeping any local edits (git refuses if they'd be overwritten).",
-                                  risk: .caution)]
+            let mode = repo.undoResetMode ?? (repo.commitOnly ? "--soft" : "--keep")
+            let explanation = switch mode {
+            case "--soft": "Move \(name) back to \(short). The commit's changes come back staged."
+            case "--mixed": "Move \(name) back to \(short). Your files stay as they are, so the commits simply come back."
+            default: "Move \(name) back to \(short), keeping any local edits (git refuses if they'd be overwritten)."
+            }
+            var steps = [PlanStep(repository: repo.repository, arguments: ["reset", mode, short], explanation: explanation, risk: .caution)]
             // A parent's undone commit recorded new pointers: put those index entries back too.
             let children = moved.filter { $0.parent == repo.repository }
                 .map { repo.repository.isEmpty ? $0.repository : String($0.repository.dropFirst(repo.repository.count + 1)) }
-            if repo.commitOnly, !children.isEmpty {
+            if repo.commitOnly, repo.undoResetMode == nil, !children.isEmpty {
                 steps.append(PlanStep(repository: repo.repository, arguments: ["reset", "-q", short, "--"] + children.sorted(),
                                       explanation: "Unstage the pointers that commit recorded, since those submodules go back too.",
                                       risk: .safe))

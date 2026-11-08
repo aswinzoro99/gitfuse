@@ -622,28 +622,42 @@ struct PlanCommandLine: View {
     var body: some View {
         let arguments = step.commandArguments
         let explanations = step.tool == nil ? CommandExplanation.explanations(for: arguments) : [:]
+        let environment = step.environment.sorted { $0.key < $1.key }
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             statusIcon
-            FlowLayout(spacing: 5, lineSpacing: 2) {
-                Text("$ \(step.executableName)").foregroundStyle(.secondary)
-                ForEach(Array(arguments.enumerated()), id: \.offset) { index, argument in
-                    let text = Text(ShellQuoting.quote(argument))
-                        .foregroundStyle(index > 0 && arguments[index - 1] == "-m" ? AnyShapeStyle(.purple) : AnyShapeStyle(.primary))
-                    if let explanation = explanations[index] {
-                        text.underline(pattern: .dot).help(explanation)
-                    } else {
-                        text
+            VStack(alignment: .leading, spacing: 2) {
+                // Variables set for this command only, as the shell line has them (`GIT_EDITOR=true git …`), on their own
+                // line: a long one (a file path) has to wrap.
+                if !environment.isEmpty {
+                    Text("$ " + environment.map { "\($0.key)=\(ShellQuoting.quote($0.value))" }.joined(separator: " ") + " \\")
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.teal)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .help(environment.map { "\($0.key): \(Self.environmentHelp[$0.key] ?? "set for this command only.")" }.joined(separator: "\n"))
+                }
+                FlowLayout(spacing: 5, lineSpacing: 2) {
+                    if environment.isEmpty { Text("$").foregroundStyle(.secondary) }
+                    Text(step.executableName).foregroundStyle(.secondary)
+                    ForEach(Array(arguments.enumerated()), id: \.offset) { index, argument in
+                        let text = Text(ShellQuoting.quote(argument))
+                            .foregroundStyle(index > 0 && arguments[index - 1] == "-m" ? AnyShapeStyle(.purple) : AnyShapeStyle(.primary))
+                        if let explanation = explanations[index] {
+                            text.underline(pattern: .dot).help(explanation)
+                        } else {
+                            text
+                        }
                     }
                 }
-            }
-            .font(.callout.monospaced())
-            .textSelection(.enabled)
-            .help(step.explanation)
-            .contextMenu {
-                Button("Copy Command") { Pasteboard.copy(step.commandLine) }
-                if let typeIntoTerminal {
-                    // git steps use `-C <repository>` from the project folder; a tool runs in its repository's folder.
-                    Button("Type into Terminal") { typeIntoTerminal(step.commandLine, step.tool == nil ? "" : step.repository) }
+                .font(.callout.monospaced())
+                .textSelection(.enabled)
+                .help(step.explanation)
+                .contextMenu {
+                    Button("Copy Command") { Pasteboard.copy(step.commandLine) }
+                    if let typeIntoTerminal {
+                        // git steps use `-C <repository>` from the project folder; a tool runs in its repository's folder.
+                        Button("Type into Terminal") { typeIntoTerminal(step.commandLine, step.tool == nil ? "" : step.repository) }
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -652,6 +666,11 @@ struct PlanCommandLine: View {
             }
         }
     }
+
+    static let environmentHelp = [
+        "GIT_EDITOR": "The editor git opens for a message. `true` is a program that does nothing, so git keeps the message it prepared.",
+        "GIT_SEQUENCE_EDITOR": "The editor git opens for the rebase todo list. Here it copies GitFuse's list (shown below) over git's, so no editor opens.",
+    ]
 
     @ViewBuilder
     private var statusIcon: some View {
