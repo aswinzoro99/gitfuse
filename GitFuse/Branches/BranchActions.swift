@@ -245,7 +245,7 @@ extension ProjectSession {
                 + "GitFuse only rewrites commits that are still only on your Mac."
                 + (revert == nil ? "\n\nTo undo a pushed commit, right-click it in History and choose Revert Commit: that adds a new commit and is safe to push." :
                     "\n\nRevert adds a new commit that undoes the changes instead. That's safe to push.")
-            if let revert {
+            if revert != nil {
                 alert.addButton(withTitle: "Revert Instead…")
                 alert.addButton(withTitle: "Cancel")
             } else {
@@ -253,8 +253,8 @@ extension ProjectSession {
             }
             // Attached to the project's window, like other questions about it.
             if let window = AppModel.shared.router.window(for: id) {
-                alert.beginSheetModal(for: window) { [weak self] response in
-                    if response == .alertFirstButtonReturn, let revert { self?.present(revert, in: repository) }
+                alert.beginSheetModal(for: window) { response in
+                    if response == .alertFirstButtonReturn, let revert { self.present(revert, in: repository) }
                 }
             } else if alert.runModal() == .alertFirstButtonReturn, let revert {
                 present(revert, in: repository)

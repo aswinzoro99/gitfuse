@@ -19,26 +19,50 @@ enum MenuBarState {
         return .synced
     }
 
-    /// Three staggered bars (the repo tree), plus a dot (pending) or a small triangle (attention).
+    /// The GitFuse mark as a 16 pt line glyph (docs/design board 10: strands fusing into a commit node), plus a dot
+    /// (pending) or a small triangle (attention) at its top right. The same width in every state, so the menu bar
+    /// item doesn't shift.
     var image: NSImage {
-        let image = NSImage(size: NSSize(width: 20, height: 16), flipped: true) { _ in
-            NSColor.black.setFill()
-            for (index, bar) in [(x: 2.0, width: 8.0), (x: 4.5, width: 8.0), (x: 7.0, width: 6.0)].enumerated() {
-                NSBezierPath(roundedRect: NSRect(x: bar.x, y: 3.5 + Double(index) * 4, width: bar.width, height: 1.8),
-                             xRadius: 0.9, yRadius: 0.9).fill()
-            }
+        let image = NSImage(size: NSSize(width: 24, height: 22), flipped: true) { _ in
+            NSColor.black.set()
+            // The 16 × 16 glyph, 3.5 pt from the top.
+            let transform = AffineTransform(translationByX: 0, byY: 3.5)
+            let glyph = NSBezierPath()
+            glyph.move(to: NSPoint(x: 2.5, y: 4))
+            glyph.curve(to: NSPoint(x: 9.5, y: 8), controlPoint1: NSPoint(x: 6, y: 4), controlPoint2: NSPoint(x: 6.5, y: 8))
+            glyph.move(to: NSPoint(x: 2.5, y: 12))
+            glyph.curve(to: NSPoint(x: 9.5, y: 8), controlPoint1: NSPoint(x: 6, y: 12), controlPoint2: NSPoint(x: 6.5, y: 8))
+            glyph.move(to: NSPoint(x: 2.5, y: 8))
+            glyph.line(to: NSPoint(x: 10.6, y: 8))
+            glyph.appendOval(in: NSRect(x: 12.4 - 1.8, y: 8 - 1.8, width: 3.6, height: 3.6))
+            glyph.transform(using: transform)
+            glyph.lineWidth = 1.6
+            glyph.lineCapStyle = .round
+            glyph.lineJoinStyle = .round
+            glyph.stroke()
             switch self {
             case .synced:
                 break
             case .pending:
-                NSBezierPath(ovalIn: NSRect(x: 14, y: 1, width: 5, height: 5)).fill()
+                NSBezierPath(ovalIn: NSRect(x: 14, y: 1.5, width: 6, height: 6)).fill()
             case .attention:
                 let triangle = NSBezierPath()
-                triangle.move(to: NSPoint(x: 16.5, y: 0.5))
-                triangle.line(to: NSPoint(x: 19.8, y: 6.5))
-                triangle.line(to: NSPoint(x: 13.2, y: 6.5))
+                triangle.move(to: NSPoint(x: 18, y: 0.3))
+                triangle.line(to: NSPoint(x: 22.4, y: 8.5))
+                triangle.line(to: NSPoint(x: 13.6, y: 8.5))
                 triangle.close()
                 triangle.fill()
+                // The "!" is cut out of the triangle.
+                NSGraphicsContext.current?.compositingOperation = .clear
+                let mark = NSBezierPath()
+                mark.move(to: NSPoint(x: 18, y: 3.5))
+                mark.line(to: NSPoint(x: 18, y: 5.7))
+                mark.move(to: NSPoint(x: 18, y: 7.1))
+                mark.line(to: NSPoint(x: 18, y: 7.2))
+                mark.lineWidth = 1.2
+                mark.lineCapStyle = .round
+                mark.stroke()
+                NSGraphicsContext.current?.compositingOperation = .sourceOver
             }
             return true
         }

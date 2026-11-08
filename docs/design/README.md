@@ -1,6 +1,7 @@
 # Design reference
 
-- `GitFuse-design.html`: the original Claude Design export. It is a self-unpacking bundle; open it in a browser.
+- `GitFuse-design.html`: the Claude Design export (updated 2026-11-09 with board 10, the logo). It is a self-unpacking
+  bundle; open it in a browser.
 - `screens/*.png`: each board rendered at its native size with headless Chrome, so the boards can be read
   without a browser (Claude can read these directly).
 
@@ -25,3 +26,4 @@ The mockups use Inter; the app uses SF Pro / SF Mono. GitHub-specific UI is out 
 | `screens/06-menu-bar-popover.png` | 6 · Menu bar popover | 8 |
 | `screens/07a-undo-toast.png` | 7a · Undo toast | 9 |
 | `screens/09c-github-connection.png` | 9c · GitHub connection | Out of scope (only the Settings window's tab layout is a useful reference) |
+| `screens/10-logo.png` | 10 · GitFuse logo (app icon, dark / tinted, lockup, 16 pt menu bar glyph, colours) | Logo update (2026-11-09) |

@@ -1054,3 +1054,29 @@ Owner: "do it" (the round deferred as q2 B): squash, fixup, drop, reorder and ed
 4. With an uncommitted change, the editor's Continue is disabled and offers Stash….
 5. Right-click a pushed commit: none of these items appear (Revert Commit is there instead).
 
+## Logo (2026-11-09)
+
+From design board 10 (`docs/design/screens/10-logo.png`): three strands (a parent and its submodules) fuse into one
+line that ends in a commit node.
+
+### Built
+- **App icon** `GitFuse/AppIcon.icon` (Icon Composer format, written by hand from the board's geometry): Spark
+  gradient #2B86F2 → #0A57BE, white strands (outer ones at 70%), white node with a Fuse Blue centre. Dark appearance:
+  #1F1F23 background with Night Blue (#5AA6FF) strands and node, as on the board; Clear and Tinted come from macOS.
+  Xcode builds the macOS 26+ icon and an `AppIcon.icns` for macOS 15 from it. The empty `AppIcon.appiconset` is gone.
+- **In-app mark** (`AppGlyph`: Welcome, first launch, plan cards, project overview) redrawn from the same geometry,
+  with the board's thicker strokes at small sizes. `Brand` holds the colours.
+- **Wordmark** (`Wordmark`) on the Welcome window: "Git" Semibold + "Fuse" Heavy in Fuse Blue (Night Blue in dark mode).
+- **Menu bar glyph**: the board's 16 pt line glyph, with a dot (pending) or a triangle with a cut-out "!" (attention);
+  same width in every state.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Icon format | Icon Composer `.icon` (macOS 26+ Default / Dark / Clear / Tinted), checked with `ictool` renders |
+| Small sizes | Icon Composer can't take per-size art, and Xcode ignores an `.appiconset` next to an `.icon`; the macOS 15 16 px icon is generated (the in-app glyph does use the board's per-size strokes) |
+| Accent colour | Unchanged (system accent); the board only defines brand colours for the mark and wordmark |
+
+### Known issues
+- The macOS 15 `.icns` at 16 × 16 @1x is soft (generated from the 7.5-unit strokes).
+

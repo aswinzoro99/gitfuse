@@ -59,8 +59,9 @@ extension ProjectSession {
                                            ? "Your changes come back staged, exactly as before." : "Local edits are kept; git refuses if they'd be overwritten."),
                                    notes: ["Nothing was pushed, so the remotes are untouched."], session: self)
             model.isUndo = true
-            model.onFinish = { [weak self] result in
-                if result.succeeded { self?.undoOffer = nil }
+            // Holds the session only while the card is shown (it's released when the sheet closes).
+            model.onFinish = { result in
+                if result.succeeded { self.undoOffer = nil }
             }
             actionPlan = model
         }

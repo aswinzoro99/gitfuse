@@ -1,0 +1,58 @@
+{
+  "fill" : {
+    "linear-gradient" : [
+      "srgb:0.16863,0.52549,0.94902,1.00000",
+      "srgb:0.03922,0.34118,0.74510,1.00000"
+    ],
+    "orientation" : {
+      "start" : { "x" : 0.5, "y" : 0 },
+      "stop" : { "x" : 0.5, "y" : 1 }
+    }
+  },
+  "fill-specializations" : [
+    {
+      "appearance" : "dark",
+      "value" : { "solid" : "srgb:0.12157,0.12157,0.13725,1.00000" }
+    }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "image-name" : "node-center.svg",
+          "name" : "node-center",
+          "fill-specializations" : [
+            { "appearance" : "dark", "value" : { "solid" : "srgb:0.12157,0.12157,0.13725,1.00000" } }
+          ]
+        },
+        {
+          "image-name" : "node.svg",
+          "name" : "node",
+          "fill-specializations" : [
+            { "appearance" : "dark", "value" : { "solid" : "srgb:0.35294,0.65098,1.00000,1.00000" } }
+          ]
+        },
+        {
+          "image-name" : "line.svg",
+          "name" : "line",
+          "fill-specializations" : [
+            { "appearance" : "dark", "value" : { "solid" : "srgb:0.35294,0.65098,1.00000,1.00000" } }
+          ]
+        },
+        {
+          "image-name" : "strands.svg",
+          "name" : "strands",
+          "opacity" : 0.7,
+          "fill-specializations" : [
+            { "appearance" : "dark", "value" : { "solid" : "srgb:0.35294,0.65098,1.00000,1.00000" } }
+          ]
+        }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.4 }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [ "macOS" ]
+  }
+}

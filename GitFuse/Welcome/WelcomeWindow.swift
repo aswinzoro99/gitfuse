@@ -64,8 +64,7 @@ private struct ProjectsHomeView: View {
         VStack(spacing: 0) {
             Spacer().frame(height: 64)
             AppGlyph(size: 84)
-            Text("GitFuse")
-                .font(.system(size: 26, weight: .bold))
+            Wordmark(size: 28)
                 .padding(.top, 18)
             Text("Version \(GitFuseCore.version) · personal build")
                 .font(.callout)

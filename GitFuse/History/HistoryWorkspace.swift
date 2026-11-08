@@ -499,8 +499,8 @@ struct RefChip: View {
 
 /// Draws one row of the branch graph: lanes passing through, merging in, and the commit's dot.
 private struct GraphCell: View {
-    static let laneWidth: CGFloat = 14
-    static let palette: [Color] = [.blue, .green, .orange, .purple, .pink, .teal, .red, .indigo]
+    nonisolated static let laneWidth: CGFloat = 14
+    nonisolated static let palette: [Color] = [.blue, .green, .orange, .purple, .pink, .teal, .red, .indigo]
     let row: GraphRow
     let previous: GraphRow?
 
