@@ -16,6 +16,10 @@ enum PreferenceKey {
     static let gitPathOverride = "gitPathOverride"
     /// Bundle identifier of the app "Open in Terminal" uses (Terminal, iTerm, Ghostty…).
     static let externalTerminal = "externalTerminal"
+    /// The Gemini model Prefill uses (the API key itself is in the Keychain, see `APIKeyStore`).
+    static let geminiModel = "geminiModel"
+    /// The Settings window's selected tab.
+    static let settingsTab = "settingsTab"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [

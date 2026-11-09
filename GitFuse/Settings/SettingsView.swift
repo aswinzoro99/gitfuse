@@ -4,16 +4,25 @@ import SwiftUI
 
 /// The Settings window (⌘,). Everything is stored on this Mac (UserDefaults), never in a repository.
 struct SettingsView: View {
+    @AppStorage(PreferenceKey.settingsTab) private var tab = "general"
+
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             GeneralSettings()
                 .tabItem { Label("General", systemImage: "gearshape") }
+                .tag("general")
             GitSettings()
                 .tabItem { Label("Git", systemImage: "terminal") }
+                .tag("git")
             SyncSettings()
                 .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+                .tag("sync")
             SafetySettings()
                 .tabItem { Label("Safety", systemImage: "checkmark.shield") }
+                .tag("safety")
+            PrefillSettings()
+                .tabItem { Label("Prefill", systemImage: "wand.and.stars") }
+                .tag("prefill")
         }
         .frame(width: 520)
         .scenePadding()
@@ -111,3 +120,97 @@ private struct SafetySettings: View {
         }
     }
 }
+
+/// Prefill's Gemini key (Keychain) and model, and exactly what it sends.
+private struct PrefillSettings: View {
+    @AppStorage(PreferenceKey.geminiModel) private var model = GeminiClient.defaultModel
+    @State private var keyDraft = ""
+    @State private var hasKey = APIKeyStore.hasKey
+    @State private var models: [String] = []
+    @State private var check: String?
+    @State private var checkFailed = false
+    @State private var isChecking = false
+
+    var body: some View {
+        Form {
+            Section {
+                if hasKey {
+                    LabeledContent("Gemini API key") {
+                        HStack {
+                            Label("Saved in your Keychain", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                            Spacer()
+                            Button("Remove", role: .destructive) {
+                                APIKeyStore.delete()
+                                hasKey = false
+                                models = []
+                                check = nil
+                            }
+                        }
+                    }
+                } else {
+                    HStack {
+                        SecureField("Gemini API key", text: $keyDraft, prompt: Text("Paste your key"))
+                        Button("Save") {
+                            if APIKeyStore.save(keyDraft) {
+                                keyDraft = ""
+                                hasKey = true
+                                Task { await checkKey() }
+                            } else {
+                                check = "The Keychain didn't accept the key."
+                                checkFailed = true
+                            }
+                        }
+                        .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    Link("Get a key in Google AI Studio", destination: URL(string: "https://aistudio.google.com/apikey")!)
+                        .font(.caption)
+                }
+                HStack {
+                    Picker("Model", selection: $model) {
+                        ForEach(modelChoices, id: \.self) { Text($0).tag($0) }
+                    }
+                    Button(isChecking ? "Checking…" : "Check Key") { Task { await checkKey() } }
+                        .disabled(!hasKey || isChecking)
+                        .help("Asks Gemini which models this key can use (GET /v1beta/models)")
+                }
+                if let check {
+                    Text(check).font(.caption).foregroundStyle(checkFailed ? .red : .secondary)
+                }
+            }
+            Section {
+                Text("Prefill (in the commit box) sends this to Google's Gemini API (\(GeminiClient.host)) with your key: the staged diff of each repository being committed (lock and generated files by name only, at most \(PrefillContextLoader.maximumDiffCharacters / 1000)k characters), the submodule commits the parent will record, the branch name and the last 15 commit subjects. Nothing is sent until you click Prefill, and “What was sent” under the commit box shows it exactly.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Check that your company allows sending its code to Gemini before using Prefill on work repositories.")
+                    .font(.caption).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// The models the key can use (once checked), always including the chosen one and the default.
+    private var modelChoices: [String] {
+        var choices = models.isEmpty ? [GeminiClient.defaultModel, "gemini-3.5-flash-lite"] : models
+        if !choices.contains(model) { choices.insert(model, at: 0) }
+        return choices
+    }
+
+    private func checkKey() async {
+        guard let key = APIKeyStore.read() else { return }
+        isChecking = true
+        defer { isChecking = false }
+        do {
+            let all = try await GeminiClient(apiKey: key).models()
+            // Text models only (not image, speech, embedding or live models).
+            let skip = ["image", "tts", "audio", "live", "embedding", "imagen", "veo", "robotics", "computer-use", "aqa"]
+            models = all.filter { name in name.hasPrefix("gemini") && !skip.contains { name.contains($0) } }
+                .sorted { ($0.contains("flash") ? 0 : 1, $0) < ($1.contains("flash") ? 0 : 1, $1) }
+            check = "The key works: \(models.count) text models available."
+            checkFailed = false
+        } catch {
+            check = error.explanation
+            checkFailed = true
+        }
+    }
+}
+

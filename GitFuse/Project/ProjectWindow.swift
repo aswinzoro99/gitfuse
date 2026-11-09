@@ -184,6 +184,14 @@ struct ProjectWindow: View {
                     }
                 }
             }
+            // GITFUSE_DEBUG_PREFILL=<project>: presses Prefill once something is checked (sends to Gemini if a key is saved).
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_PREFILL"] == session.name {
+                Task {
+                    for _ in 0..<150 where !session.canPrefillCommitMessage { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(1))
+                    session.prefillCommitMessage()
+                }
+            }
             // GITFUSE_DEBUG_BRANCH_POPOVER=<project>: opens the toolbar's branch popup.
             if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_BRANCH_POPOVER"] == session.name {
                 Task {
@@ -326,6 +334,9 @@ struct ProjectWindow: View {
         }
         .sheet(item: $session.refSheet) { sheet in
             RefSheetView(sheet: sheet, session: session) { session.refSheet = nil }
+        }
+        .sheet(item: $session.prefillSent) { result in
+            PrefillSentSheet(result: result) { session.prefillSent = nil }
         }
         .onChange(of: session.requestedMode) { _, mode in
             guard let mode else { return }

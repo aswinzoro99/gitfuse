@@ -37,6 +37,15 @@ final class ProjectSession: Identifiable {
     var commitMessage = ""
     /// A short note under the commit box (e.g. after Prefill), cleared after a few seconds.
     var commitBoxNote: String?
+    /// Prefill is asking Gemini.
+    var isPrefilling = false
+    /// The last Prefill (what was sent, what came back, what the box held before).
+    var prefillResult: PrefillResult?
+    /// Prefill was pressed without a Gemini key: the commit box offers Settings.
+    var prefillNeedsKey = false
+    /// "What was sent" is open.
+    var prefillSent: PrefillResult?
+    @ObservationIgnored var prefillTask: Task<Void, Never>?
     /// The commit plan sheet, while it's open.
     var commitFlow: CommitFlow?
     /// The pull or push sheet, while it's open.

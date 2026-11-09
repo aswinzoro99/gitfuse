@@ -6,6 +6,7 @@ import SwiftUI
 struct CommitBox: View {
     @Bindable var session: ProjectSession
     @FocusState private var isFocused: Bool
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         let repositories = session.commitCandidates
@@ -17,12 +18,20 @@ struct CommitBox: View {
                 Button {
                     session.prefillCommitMessage()
                 } label: {
-                    Label("Prefill", systemImage: "wand.and.stars")
+                    if session.isPrefilling {
+                        HStack(spacing: 4) {
+                            ProgressView().controlSize(.mini)
+                            Text("Stop")
+                        }
+                    } else {
+                        Label("Prefill", systemImage: "wand.and.stars")
+                    }
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.small)
                 .disabled(!session.canPrefillCommitMessage)
-                .help("Write a starting message from the checked changes")
+                .help(session.isPrefilling ? "Stop asking Gemini"
+                      : "Ask Gemini to write a message from what will be committed (you can edit it, undo it, and see exactly what was sent)")
             }
             TextField("Login: token refresh + retry on 401", text: $session.commitMessage, axis: .vertical)
                 .lineLimit(1...4)
@@ -38,13 +47,45 @@ struct CommitBox: View {
             .controlSize(.large)
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(repositories.isEmpty || session.commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Text(session.commitBoxNote ?? hint(repositories))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
+            footnote(repositories)
         }
         .padding(12)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    /// Under the button: Prefill's result (with What was sent / Undo), a missing key, a note, or the usual hint.
+    @ViewBuilder
+    private func footnote(_ repositories: [String]) -> some View {
+        Group {
+            if session.isPrefilling {
+                Text("Gemini is writing a message…")
+            } else if session.prefillNeedsKey {
+                HStack(spacing: 4) {
+                    Text("Prefill needs your Gemini API key.")
+                    Button("Open Settings…") {
+                        session.prefillNeedsKey = false
+                        UserDefaults.standard.set("prefill", forKey: PreferenceKey.settingsTab)
+                        openSettings()
+                    }
+                    .buttonStyle(.link)
+                }
+            } else if let note = session.commitBoxNote {
+                Text(note)
+            } else if let result = session.prefillResult, result.message == session.commitMessage {
+                HStack(spacing: 6) {
+                    Text("Written by Gemini from \(result.summary)")
+                    Button("What was sent") { session.prefillSent = result }
+                        .buttonStyle(.link)
+                    Button("Undo") { session.undoPrefill() }
+                        .buttonStyle(.link)
+                }
+            } else {
+                Text(hint(repositories))
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity)
     }
 
     private func buttonTitle(_ repositories: [String]) -> String {

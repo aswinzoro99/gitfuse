@@ -1088,7 +1088,7 @@ Owner: "add the action which prefills the commit message; keep the action, we wi
 - Both call `ProjectSession.prefillCommitMessage()` in `GitFuse/Commit/CommitMessagePrefill.swift`, which for now only
   shows "Prefill isn't built yet" under the box for a few seconds (`commitBoxNote`). The file's doc comment lists
   what the real version should do (read-only, through GitRunner, don't overwrite what the owner typed without asking).
-- Next: decide how the message is written, then fill in that one function.
+- Implemented the same day with Gemini (next section).
 
 ## Release DMG (2026-11-09)
 
@@ -1098,4 +1098,46 @@ Owner: "add the action which prefills the commit message; keep the action, we wi
 - First one: `~/Desktop/GitFuse-0.1.dmg` (7.3 MB), version 0.1 (1).
 - Still ad-hoc signed: no signing certificate on this Mac, so it isn't notarized and Gatekeeper asks once on another
   Mac (Open Anyway). Developer ID + notarization are Phase 10.
+
+## Prefill with Gemini (2026-11-09)
+
+Owner: "I have an API key for Gemini; can we integrate the prefill commit message feature."
+
+### Built
+- **What's sent** (`PrefillContextLoader`, read-only git logged under "Prefill commit message"): for each repository the
+  commit includes (deepest first), `git diff --cached --ignore-submodules=all` (lock and generated files by name only;
+  8k characters per file, 60k overall), the submodule commits a parent will record (`git diff HEAD --submodule=log --
+  <submodules>`), the branch, and the last 15 commit subjects so the message follows the project's style.
+- **Prompt** (`CommitMessagePrompt`): one message for every repository; subject in the imperative, ≤ 72 characters;
+  optional short body; follow the recent messages' conventions (ticket keys from the branch name, never invented);
+  reply with the message only. The reply is cleaned (fences, quotes, labels).
+- **Gemini** (`GeminiClient`, plain URLSession, no SDK): `POST https://generativelanguage.googleapis.com/v1beta/models/
+  <model>:generateContent`, key in the `x-goog-api-key` header (never in the URL), `thinkingLevel: low` (retried without
+  it for models that don't take it), no temperature (Gemini 3 ignores and will reject it). Errors explained (bad key,
+  unknown model, rate limit, network, blocked).
+- **Settings › Prefill**: paste the key (saved in the login Keychain, `APIKeyStore`), Check Key (lists the text models
+  the key can use), pick the model (default `gemini-3.8-flash`; `gemini-3.5-flash-lite` is the cheaper one), and exactly
+  what is sent, with a reminder to check the company's policy for work code.
+- **Commit box**: Prefill (Stop while it runs) fills the box; then "Written by Gemini from N files in M repos · What was
+  sent · Undo". What was sent shows the instructions, the change text and the reply exactly (the key isn't shown).
+  Without a key: "Prefill needs your Gemini API key. Open Settings…".
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Where the key lives | Login Keychain (an ad-hoc signed update may ask once to allow access) |
+| API | generateContent REST (no Google SDK dependency) |
+| Default model | `gemini-3.8-flash` (current Flash, GA Sept 2026); chosen in Settings from the key's own model list |
+| What the message replaces | Whatever is in the box; Undo puts it back |
+| Logging | The git reads are in the Command log; the Gemini request is shown in "What was sent" (not in the Command log, which is for commands) |
+
+### Verified
+- 210 core tests (5 new in `PrefillTests`: collecting on the fixtures (staged only, lock file left out, the
+  unrecorded submodule commit), shortening, reply clean-up, reply / error / model-list parsing, and a stubbed network
+  request: key only in the header, retry without thinking).
+- Test copy: Settings › Prefill; Prefill without a key shows the Settings link. A real request needs the owner's key.
+
+### Known issues / next
+- Not tried against the live API yet (needs the key).
+- A per-project "don't send this project's code" switch, if the company policy needs one.
 
