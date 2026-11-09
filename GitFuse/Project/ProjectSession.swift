@@ -35,6 +35,8 @@ final class ProjectSession: Identifiable {
     var discardRequest: DiscardRequest?
     /// The text in the commit box ("What did you change?").
     var commitMessage = ""
+    /// A short note under the commit box (e.g. after Prefill), cleared after a few seconds.
+    var commitBoxNote: String?
     /// The commit plan sheet, while it's open.
     var commitFlow: CommitFlow?
     /// The pull or push sheet, while it's open.

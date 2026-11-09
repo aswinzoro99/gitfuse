@@ -243,6 +243,8 @@ private struct AppCommands: Commands {
             Button("Set Up Submodules…") { session?.beginSync(.setUp, scope: .some(nil)) }
                 .disabled(session?.assessment == nil || (session?.graph?.summary.uninitialized.isEmpty ?? true))
             Divider()
+            Button("Prefill Commit Message") { session?.prefillCommitMessage() }
+                .disabled(mainMode != .changes || !(session?.canPrefillCommitMessage ?? false))
             Button("Branches and Tags…") { session?.showsBranchPopover = true }
                 .keyboardShortcut("b", modifiers: [.command, .option])
                 .disabled(session?.assessment == nil || session?.head == nil)

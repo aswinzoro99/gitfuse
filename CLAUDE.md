@@ -63,6 +63,8 @@ It is built for the owner's personal daily use first; monetization and public re
 - Core tests: `swift test --package-path Packages/GitFuseCore`
 - App build: `xcodebuild -project GitFuse.xcodeproj -scheme GitFuse -configuration Debug -derivedDataPath build build`
 - All tests through the Xcode scheme: `xcodebuild -project GitFuse.xcodeproj -scheme GitFuse -derivedDataPath build test`
+- Release DMG for another Mac: `Scripts/make-release-dmg.sh [existing .xcarchive] [output.dmg]` (archives into Xcode's
+  Organizer, exports the app, writes `~/Desktop/GitFuse-<version>.dmg`; ad-hoc signed until Phase 10).
 - Fixtures: `Scripts/make-fixtures.sh [dir]` (default `$TMPDIR/gitfuse-fixtures`); the working repo is
   `<dir>/work/android-app`. Speed tests at the owner's scale: `Scripts/make-many-submodules.sh [dir] [count=78]`
   (`<dir>/work/app`, packages on `release/12_nov` named in `.gitmodules`).

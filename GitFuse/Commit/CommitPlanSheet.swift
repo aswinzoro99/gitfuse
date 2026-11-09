@@ -10,8 +10,20 @@ struct CommitBox: View {
     var body: some View {
         let repositories = session.commitCandidates
         VStack(alignment: .leading, spacing: 8) {
-            Text("What did you change?")
-                .font(.callout.weight(.semibold))
+            HStack {
+                Text("What did you change?")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                Button {
+                    session.prefillCommitMessage()
+                } label: {
+                    Label("Prefill", systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .disabled(!session.canPrefillCommitMessage)
+                .help("Write a starting message from the checked changes")
+            }
             TextField("Login: token refresh + retry on 401", text: $session.commitMessage, axis: .vertical)
                 .lineLimit(1...4)
                 .textFieldStyle(.roundedBorder)
@@ -26,7 +38,7 @@ struct CommitBox: View {
             .controlSize(.large)
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(repositories.isEmpty || session.commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Text(hint(repositories))
+            Text(session.commitBoxNote ?? hint(repositories))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)

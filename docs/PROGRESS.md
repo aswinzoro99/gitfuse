@@ -1080,3 +1080,22 @@ line that ends in a commit node.
 ### Known issues
 - The macOS 15 `.icns` at 16 × 16 @1x is soft (generated from the 7.5-unit strokes).
 
+## Prefill commit message: placeholder (2026-11-09)
+
+Owner: "add the action which prefills the commit message; keep the action, we will implement it later."
+- **Prefill** button (wand icon) at the top right of the commit box, and Project › Prefill Commit Message. Enabled when
+  changes are checked (`canPrefillCommitMessage`).
+- Both call `ProjectSession.prefillCommitMessage()` in `GitFuse/Commit/CommitMessagePrefill.swift`, which for now only
+  shows "Prefill isn't built yet" under the box for a few seconds (`commitBoxNote`). The file's doc comment lists
+  what the real version should do (read-only, through GitRunner, don't overwrite what the owner typed without asking).
+- Next: decide how the message is written, then fill in that one function.
+
+## Release DMG (2026-11-09)
+
+- `Scripts/make-release-dmg.sh`: Xcode archive (Release, universal, dSYMs kept in the archive, which shows in the
+  Organizer) → export (`mac-application`, the Organizer's Copy App) → compressed DMG with the app, an Applications link
+  and the app icon as the disk icon → verify (checksum, mounted app's signature).
+- First one: `~/Desktop/GitFuse-0.1.dmg` (7.3 MB), version 0.1 (1).
+- Still ad-hoc signed: no signing certificate on this Mac, so it isn't notarized and Gatekeeper asks once on another
+  Mac (Open Anyway). Developer ID + notarization are Phase 10.
+
