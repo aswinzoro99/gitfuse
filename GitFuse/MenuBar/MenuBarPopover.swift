@@ -155,12 +155,16 @@ struct MenuBarPopover: View {
 private struct ProjectSummary: View {
     let session: ProjectSession
     let others: [ProjectSession]
+    @State private var showsHelp = false
     let select: (ProjectID) -> Void
     let perform: (ProjectSession, @escaping @MainActor (ProjectSession) -> Void) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            MenuBarInsightList(session: session, perform: perform)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
             tree
             actions
             let sequences = session.sequences.filter(\.showInToolbar)
@@ -216,13 +220,34 @@ private struct ProjectSummary: View {
     private var subtitle: String {
         let branch = session.head?.label ?? "–"
         let submodules = max((session.graph?.nodes.count ?? 1) - 1, 0)
-        return "\(branch) · \(submodules) submodule\(submodules == 1 ? "" : "s")"
+        return submodules == 0 ? branch : "\(branch) · \(submodules) submodule\(submodules == 1 ? "" : "s")"
     }
 
+    /// The parent, then only the repositories with something to report (a project can have dozens of submodules).
     private var tree: some View {
-        VStack(spacing: 0) {
-            ForEach(session.graph?.depthFirst.filter(\.isInitialized) ?? [], id: \.path) { node in
+        let nodes = session.graph?.depthFirst.filter(\.isInitialized) ?? []
+        let shown = nodes.filter { $0.path.isEmpty || level($0) != .ok }
+        let quiet = nodes.count - shown.count
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text("Repository")
+                Spacer()
+                Text("Branch").frame(maxWidth: 110, alignment: .trailing)
+                Text("Changed").frame(width: 50, alignment: .trailing)
+                Text("Push / Pull").frame(width: 62, alignment: .trailing)
+            }
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 2)
+            ForEach(shown, id: \.path) { node in
                 row(node)
+            }
+            if quiet > 0 {
+                Text("\(quiet) more \(quiet == 1 ? "repository" : "repositories") in sync")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
             }
         }
         .padding(.vertical, 4)
@@ -230,17 +255,20 @@ private struct ProjectSummary: View {
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
     }
 
-    private func row(_ node: RepoNode) -> some View {
+    private func level(_ node: RepoNode) -> HealthLevel {
         let status = session.status?.statuses[node.path]
         let pointer = session.status?.pointers[node.path]
-        let level: HealthLevel = {
-            guard let status else { return .unknown }
-            if status.conflicted > 0 || status.isDetached { return .blocked }
-            if let pointer, pointer.health.level == .blocked { return .blocked }
-            if !status.isClean || (status.ahead ?? 0) > 0 || (status.behind ?? 0) > 0 { return .attention }
-            if let pointer, pointer.health.level == .attention { return .attention }
-            return .ok
-        }()
+        guard let status else { return .unknown }
+        if status.conflicted > 0 || status.isDetached { return .blocked }
+        if let pointer, pointer.health.level == .blocked { return .blocked }
+        if !status.isClean || (status.ahead ?? 0) > 0 || (status.behind ?? 0) > 0 { return .attention }
+        if let pointer, pointer.health.level == .attention { return .attention }
+        return .ok
+    }
+
+    private func row(_ node: RepoNode) -> some View {
+        let status = session.status?.statuses[node.path]
+        let level = level(node)
         return HStack(spacing: 6) {
             Image(systemName: level.symbol).foregroundStyle(level.color).font(.caption)
             Text(node.path.isEmpty ? session.name : node.pathInParent)
@@ -254,38 +282,54 @@ private struct ProjectSummary: View {
                 .foregroundStyle(status?.isDetached == true ? Color.red : .secondary)
                 .lineLimit(1)
                 .frame(maxWidth: 110, alignment: .trailing)
-            Text("\(status?.changedPaths ?? 0)")
+            Text((status?.changedPaths ?? 0) > 0 ? "\(status!.changedPaths)" : "–")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle((status?.changedPaths ?? 0) > 0 ? Color.orange : .secondary)
-                .frame(width: 22, alignment: .trailing)
-                .help("Changed files")
+                .frame(width: 50, alignment: .trailing)
+                .help("Files changed and not committed")
             Group {
                 if let status, status.upstream == nil, !status.isDetached {
-                    Text("new").foregroundStyle(Color.accentColor)
+                    Text("not pushed").foregroundStyle(Color.accentColor)
+                        .help("This branch isn't on the remote yet: Push creates it there")
                 } else {
-                    Text("↑\(status?.ahead.map(String.init) ?? "–") ↓\(status?.behind.map(String.init) ?? "–")")
-                        .foregroundStyle(Color.accentColor)
+                    let ahead = status?.ahead ?? 0
+                    let behind = status?.behind ?? 0
+                    Text(ahead + behind == 0 ? "–" : [ahead > 0 ? "↑\(ahead)" : nil, behind > 0 ? "↓\(behind)" : nil].compactMap { $0 }.joined(separator: " "))
+                        .foregroundStyle(ahead + behind == 0 ? Color.secondary : Color.accentColor)
+                        .help("↑ commits to push · ↓ commits to pull (from the last fetch)\(status?.upstream.map { ", compared with \($0)" } ?? "")")
                 }
             }
             .font(.caption.monospacedDigit())
-            .frame(width: 52, alignment: .trailing)
+            .lineLimit(1)
+            .frame(width: 62, alignment: .trailing)
         }
         .padding(.leading, 10 + CGFloat(node.depth) * 14)
         .padding(.trailing, 10)
         .padding(.vertical, 4)
     }
 
+    /// The buttons say what they'll do with this project right now.
     private var actions: some View {
-        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+        let changed = session.health?.changedPaths ?? 0
+        let toPush = session.health?.commitsToPush ?? 0
+        let toPull = session.health?.commitsToPull ?? 0
+        let primary = changed > 0 ? "Commit \(changed) file\(changed == 1 ? "" : "s")…"
+            : toPush > 0 ? "Push \(toPush) commit\(toPush == 1 ? "" : "s")…" : "Nothing to commit"
+        return Grid(horizontalSpacing: 8, verticalSpacing: 8) {
             GridRow {
-                button("Fetch all", "arrow.clockwise") { session in Task { await session.fetchAll() } }
+                button(session.isFetching ? "Fetching…" : "Fetch all", "arrow.clockwise") { session in Task { await session.fetchAll() } }
                     .disabled(session.isFetching)
-                button("Pull all…", "arrow.down.to.line") { $0.beginSync(.pull, scope: .some(nil)) }
+                    .help("git fetch in every repository: downloads new commits, never changes your files or branches")
+                button(toPull > 0 ? "Pull \(toPull) new…" : "Pull all…", "arrow.down.to.line") { $0.beginSync(.pull, scope: .some(nil)) }
+                    .help("Opens the pull plan in the window first")
             }
             GridRow {
-                button("Commit & push…", "arrow.up.to.line", prominent: true) { session in
+                button(primary, "arrow.up.to.line", prominent: true) { session in
                     if (session.health?.changedPaths ?? 0) > 0 { session.beginCommit() } else { session.beginSync(.push, scope: .some(nil)) }
                 }
+                .disabled(changed == 0 && toPush == 0)
+                .help(changed > 0 ? "Opens the commit plan (submodules first, then the parent); push after"
+                      : "Opens the push checks and the review first")
                 button("Open GitFuse", "macwindow") { _ in }
             }
         }
@@ -305,17 +349,44 @@ private struct ProjectSummary: View {
         .buttonStyle(MenuBarActionStyle(prominent: prominent))
     }
 
+    /// What GitFuse is doing in the background, and a "?" that explains it.
     private var footer: some View {
-        HStack {
-            Text(fetchText).font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            if session.isFetching {
+                ProgressView().controlSize(.mini)
+                Text("Fetching every repository (download only)…").font(.caption).foregroundStyle(.secondary)
+            } else if !session.fetchFailures.isEmpty {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
+                Text("Last fetch failed for \(session.fetchFailures.count == 1 ? session.fetchFailures.keys.first.map { $0.isEmpty ? session.name : $0 } ?? "1 repo" : "\(session.fetchFailures.count) repos"): ↓ counts may be old")
+                    .font(.caption).foregroundStyle(.orange)
+                    .help(session.fetchFailures.map { "\($0.key.isEmpty ? session.name : $0.key): \($0.value.message(limit: 200).text)" }.sorted().joined(separator: "\n"))
+            } else {
+                Text(fetchText).font(.caption).foregroundStyle(.secondary)
+            }
             Spacer()
+            Button {
+                showsHelp.toggle()
+            } label: {
+                Image(systemName: "questionmark.circle")
+            }
+            .buttonStyle(.borderless)
+            .help("What GitFuse does in the background")
+            .accessibilityLabel("What GitFuse does in the background")
+            .popover(isPresented: $showsHelp, arrowEdge: .bottom) {
+                MenuBarHelp(autoFetchMinutes: session.autoFetchInterval)
+            }
         }
     }
 
     private var fetchText: String {
         let fetched = session.lastFetchAttempt.map { "Fetched \(Format.clock($0))" } ?? "Not fetched yet"
         guard let interval = session.autoFetchInterval else { return fetched + " · auto-fetch off" }
-        return fetched + (ProcessInfo.processInfo.isLowPowerModeEnabled ? " · auto-fetch paused (Low Power Mode)" : " · auto-fetch every \(interval) min")
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return fetched + " · auto-fetch paused (Low Power Mode)" }
+        if let last = session.lastFetchAttempt {
+            let next = max(0, Int(last.addingTimeInterval(TimeInterval(interval * 60)).timeIntervalSinceNow / 60))
+            return fetched + (next == 0 ? " · next fetch any moment" : " · next in \(next) min")
+        }
+        return fetched + " · auto-fetch every \(interval) min"
     }
 }
 

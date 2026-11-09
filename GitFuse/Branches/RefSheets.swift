@@ -67,6 +67,8 @@ struct NewBranchSheet: View {
     @State private var start = ""
     @State private var switchToIt = true
     @State private var alsoIn: Set<String> = []
+    /// Android Studio's "Set tracking branch": only offered for a remote start point, off by default (VS Code never tracks).
+    @State private var track = false
 
     var body: some View {
         let submodules = session.graph?.depthFirst.filter { $0.isInitialized && $0.path != repository
@@ -76,7 +78,7 @@ struct NewBranchSheet: View {
         RefSheetFrame(title: "New branch in \(session.repositoryName(repository))", canContinue: isValidRefName(name) && !exists,
                       close: close, proceed: {
             let action = BranchAction.create(name: trimmed, startPoint: start.isEmpty ? nil : start, switchToIt: switchToIt,
-                                             alsoIn: submodules.filter(alsoIn.contains))
+                                             alsoIn: submodules.filter(alsoIn.contains), track: startsFromRemote && track)
             session.present(action, in: repository)
         }) {
             TextField("Name", text: $name, prompt: Text("feature/name"))
@@ -90,6 +92,13 @@ struct NewBranchSheet: View {
                 ForEach(branches) { branch in Text(branch.name).tag(branch.name) }
             }
             Toggle("Switch to it", isOn: $switchToIt)
+            if startsFromRemote {
+                Toggle("Track \(start)", isOn: $track)
+                Text(track ? "Pull and push of \(trimmed.isEmpty ? "the new branch" : trimmed) will go to \(start), and GitFuse counts commits ahead and behind against it."
+                     : "Off (like VS Code): the branch gets its own remote branch the first time you push it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !submodules.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Also create it (at their current commit) in:").font(.callout).foregroundStyle(.secondary)
@@ -109,6 +118,10 @@ struct NewBranchSheet: View {
         }
         .onAppear { start = startPoint ?? "" }
         .task { branches = await loadBranches(session, repository) }
+    }
+
+    private var startsFromRemote: Bool {
+        branches.contains { $0.kind == .remote && $0.name == start }
     }
 }
 

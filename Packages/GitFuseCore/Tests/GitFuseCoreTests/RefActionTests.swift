@@ -327,3 +327,42 @@ import Testing
         #expect(classification.isDestructive == destructive)
     }
 }
+
+/// New branches behave like VS Code's (no tracking unless asked), not like plain `git switch -c x origin/main`.
+@Suite struct NewBranchTrackingTests {
+    let runner = GitRunner(installation: testInstallation(extraEnvironment: [
+        "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@gitfuse.invalid",
+        "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@gitfuse.invalid",
+    ]))
+
+    @Test func newBranchesFromARemoteBranchDontTrackItUnlessAsked() async throws {
+        let folder = try TemporaryDirectory()
+        let remote = folder.url.appending(path: "remote.git")
+        let work = folder.url.appending(path: "work")
+        _ = try rawGit(["init", "-q", "--bare", "-b", "main", remote.path], in: folder.url)
+        _ = try rawGit(["init", "-q", "-b", "main", work.path], in: folder.url)
+        _ = try rawGit(["remote", "add", "origin", remote.path], in: work)
+        _ = try teammateGit(["commit", "-q", "--allow-empty", "-m", "a"], in: work)
+        _ = try teammateGit(["push", "-q", "-u", "origin", "main"], in: work)
+        func run(_ action: BranchAction) async throws -> Plan {
+            let plan = BranchPlanner.plan(action, repository: "", root: work, repositoryName: "work")
+            #expect(await PlanRunner(plan: try plan.approve(), runner: runner, action: RecordingSink().context()).run().succeeded)
+            return plan
+        }
+        func upstream(_ branch: String) throws -> String { try rawGit(["for-each-ref", "--format=%(upstream:short)", "refs/heads/\(branch)"], in: work) }
+
+        let plain = try await run(.create(name: "feat/change", startPoint: "origin/main", switchToIt: true, alsoIn: []))
+        #expect(plain.steps[0].arguments == ["switch", "-c", "feat/change", "--no-track", "origin/main"])
+        #expect(try upstream("feat/change").isEmpty)   // no ↑/↓ against origin/main
+
+        let tracked = try await run(.create(name: "follow", startPoint: "origin/main", switchToIt: false, alsoIn: [], track: true))
+        #expect(tracked.steps[0].arguments == ["branch", "follow", "--track", "origin/main"])
+        #expect(try upstream("follow") == "origin/main")
+
+        let fromHead = try await run(.create(name: "here", startPoint: nil, switchToIt: false, alsoIn: []))
+        #expect(fromHead.steps[0].arguments == ["branch", "here"])
+        // Checking out a remote branch as a local one of the same name still tracks it, as in every client.
+        #expect(BranchPlanner.plan(.checkoutRemote(remoteBranch: "origin/main", localName: "main"), repository: "", root: work,
+                                   repositoryName: "work").steps[0].arguments == ["switch", "-c", "main", "--track", "origin/main"])
+    }
+}

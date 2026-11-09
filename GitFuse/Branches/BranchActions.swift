@@ -20,7 +20,7 @@ extension BranchAction {
         case .cherryPick(_, let subject, _): "Copies “\(subject)” onto the current branch as a new commit."
         case .switchTo(let branch): "Makes \(branch) the current branch."
         case .checkoutRemote(let remoteBranch, let localName): "Creates \(localName) from \(remoteBranch) and switches to it."
-        case .create(let name, let start, _, let alsoIn):
+        case .create(let name, let start, _, let alsoIn, _):
             alsoIn.isEmpty ? "Creates \(name)\(start.map { " at \(Self.short($0))" } ?? "")."
                 : "Creates \(name) here and in \(alsoIn.count) submodule\(alsoIn.count == 1 ? "" : "s")."
         case .delete(let branch, _): "Removes the local branch \(branch). Its remote branch (if any) stays."
@@ -69,6 +69,33 @@ extension BranchAction {
     /// Commit hashes shortened; branch and tag names as they are.
     static func short(_ revision: String) -> String {
         revision.count == 40 && revision.allSatisfy(\.isHexDigit) ? String(revision.prefix(7)) : revision
+    }
+}
+
+// MARK: - Ahead / behind
+
+extension BranchInfo {
+    /// Whether it tracks a remote branch with another name (feat/change tracking origin/main).
+    var tracksDifferentName: Bool {
+        guard let upstream, let slash = upstream.firstIndex(of: "/") else { return false }
+        return upstream[upstream.index(after: slash)...] != name
+    }
+
+    /// What to push and pull, only the non-zero parts (like git's "[origin/main: ahead 2, behind 7]"), with the
+    /// tracked branch when its name differs: "↓7 vs origin/main". nil when in step, untracked or unknown.
+    var syncLabel: String? {
+        guard kind == .local, let upstream, let ahead, let behind, ahead + behind > 0 else { return nil }
+        let counts = [ahead > 0 ? "↑\(ahead)" : nil, behind > 0 ? "↓\(behind)" : nil].compactMap { $0 }.joined(separator: " ")
+        return tracksDifferentName ? "\(counts) vs \(upstream)" : counts
+    }
+
+    /// The tooltip: what the arrows are compared with, in words.
+    var syncHelp: String {
+        guard kind == .local else { return name }
+        guard let upstream else { return "\(name) doesn't track a remote branch (it isn't pushed, or was pushed without -u)." }
+        guard let ahead, let behind else { return "\(name) tracks \(upstream), which no longer exists on the remote." }
+        return "\(name) tracks \(upstream): \(ahead) commit\(ahead == 1 ? "" : "s") to push (↑), \(behind) to pull (↓). Same as git branch -vv."
+            + (tracksDifferentName ? " It tracks a branch with another name: Tracked Branch… changes that." : "")
     }
 }
 

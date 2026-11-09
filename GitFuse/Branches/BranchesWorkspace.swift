@@ -490,8 +490,10 @@ private struct BranchCard: View {
         if branch.kind == .local {
             if branch.upstream == nil {
                 Text("local only").font(.caption).foregroundStyle(.secondary)
-            } else if let ahead = branch.ahead, let behind = branch.behind {
-                Text("↑\(ahead) ↓\(behind)").font(.caption.monospacedDigit()).foregroundStyle(ahead + behind > 0 ? .blue : .secondary)
+            } else if let label = branch.syncLabel {
+                Text(label).font(.caption.monospacedDigit()).foregroundStyle(.blue).help(branch.syncHelp)
+            } else {
+                Text(branch.ahead == nil ? "remote branch gone" : "up to date").font(.caption).foregroundStyle(.secondary).help(branch.syncHelp)
             }
         }
     }

@@ -44,7 +44,10 @@ public enum BranchAction: Hashable, Sendable {
     case switchTo(branch: String)
     /// A remote-only branch: create a local branch that tracks it, and switch to it.
     case checkoutRemote(remoteBranch: String, localName: String)
-    case create(name: String, startPoint: String?, switchToIt: Bool, alsoIn: [String])
+    /// A new branch at `startPoint` (HEAD when nil). Like VS Code, it doesn't track the start point
+    /// (`--no-track`) unless `track` is set (Android Studio's "Set tracking branch"): it gets its own remote branch
+    /// when it's first pushed.
+    case create(name: String, startPoint: String?, switchToIt: Bool, alsoIn: [String], track: Bool = false)
     case delete(branch: String, force: Bool)
     /// Move a submodule to the newest commit of its upstream and stage the new pointer in its parent.
     case bumpSubmodule(submodule: String, pathInParent: String, parent: String)
@@ -202,6 +205,11 @@ public enum BranchPlanner {
         }
     }
 
+    /// A commit hash shortened; names as they are.
+    static func short(_ revision: String) -> String {
+        revision.count == 40 && revision.allSatisfy(\.isHexDigit) ? String(revision.prefix(7)) : revision
+    }
+
     /// The plan for an action in `repository` (root-relative path; "" for the root).
     public static func plan(_ action: BranchAction, repository: String, root: URL, repositoryName: String) -> Plan {
         func step(_ arguments: [String], _ explanation: String, _ risk: RiskLevel = .caution, in repo: String? = nil) -> PlanStep {
@@ -246,15 +254,19 @@ public enum BranchPlanner {
         case .checkoutRemote(let remoteBranch, let localName):
             title = "Check out \(remoteBranch)"
             steps = [step(["switch", "-c", localName, "--track", remoteBranch], "Create \(localName) tracking \(remoteBranch) and switch to it.")]
-        case .create(let name, let startPoint, let switchToIt, let alsoIn):
+        case .create(let name, let startPoint, let switchToIt, let alsoIn, let track):
             title = "Create branch \(name)"
             steps = []
             for repo in [repository] + alsoIn {
                 let start = repo == repository ? startPoint : nil
-                let arguments = (switchToIt ? ["switch", "-c", name] : ["branch", name]) + (start.map { [$0] } ?? [])
-                steps.append(step(arguments, switchToIt
-                    ? "Create \(name) at \(start ?? "the current commit") and switch to it."
-                    : "Create \(name) at \(start ?? "the current commit") (stay on the current branch).", in: repo))
+                // From a named start point, say whether it's tracked: git's default would quietly track a remote branch.
+                let tracking = start == nil ? [] : [track ? "--track" : "--no-track"]
+                let arguments = (switchToIt ? ["switch", "-c", name] : ["branch", name]) + tracking + (start.map { [$0] } ?? [])
+                let at = "at \(start.map(BranchPlanner.short) ?? "the current commit")"
+                let follow = start == nil ? "" : track ? " It tracks \(start!): pull and push go there."
+                    : " It doesn't track \(start.map(BranchPlanner.short)!); it gets its own remote branch when you first push it."
+                steps.append(step(arguments, (switchToIt ? "Create \(name) \(at) and switch to it." : "Create \(name) \(at) (stay on the current branch).")
+                                  + follow, in: repo))
             }
         case .delete(let branch, let force):
             title = force ? "Delete \(branch) (not merged)" : "Delete \(branch)"

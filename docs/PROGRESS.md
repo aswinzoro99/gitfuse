@@ -1160,3 +1160,46 @@ Owner: "add an option to see the changes before pushing, as a final confirmation
   libs/network branch, the parent's file and submodule pointers; all read-only). 211 core tests.
 - Test copy: the Push sheet's button and the review (commits, files, diff).
 
+## New branches and ahead/behind, like other git clients (2026-11-09)
+
+Owner (seeing `feat/change ↑0 ↓7` for a branch never pushed): "it should behave exactly as any other git management
+system." Checked locally: VS Code's Git extension creates branches with `git checkout -q -b <name> --no-track <ref>`;
+Android Studio's New Branch dialog has a "Set tracking branch" checkbox. Plain `git switch -c x origin/main` (what
+GitFuse ran) quietly makes x track origin/main, so its ↓ counted main's new commits.
+
+### Changed
+- `BranchAction.create(…, track:)`: from a named start point, `--no-track` (VS Code) unless "Track <remote branch>" is
+  ticked in New Branch (Android Studio's option, off by default, only shown for a remote start point). The first push
+  ("Push as New Branch", `push -u`) then creates and tracks origin/<name>. "Check Out as <name>" from a remote branch
+  still tracks it (`--track`), as every client does.
+- Ahead/behind shows only what's non-zero (`↑2`, `↓7`), adds the tracked branch when its name differs
+  (`↓7 vs origin/main`), and the tooltip says it in words, like `git branch -vv`. In the History branch list, the
+  Branches view and the branch popup.
+- Memory: match VS Code / Android Studio behaviour (inspect them locally) before choosing git flags.
+
+### Verified
+- `NewBranchTrackingTests` (no upstream by default, `--track` when asked, HEAD start without flags, Check Out as still
+  tracks). 212 core tests. Test copy: the branch list labels on a fixture branch tracking origin/main.
+
+## Settings alignment and a clearer menu bar popover (2026-11-09)
+
+### Settings
+- Every tab is a grouped form like System Settings (`SettingsForm`): labels left, controls right, sections, and
+  explanations as section footers that wrap (Safety's undo text was cut off). Prefill's key row: "Saved in Keychain".
+
+### Menu bar popover
+Owner: "make the UI interesting with explanations and warnings, not everywhere, but people should understand what is
+happening in the background."
+- **What needs you** (`MenuBarInsight`): the facts that matter, worst first (unreadable repo, conflicts, a pointer
+  going backwards or not pushed, detached HEAD, commits only on this Mac, submodule commits the parent doesn't use yet,
+  stale submodule checkouts, new commits on the remote, uncommitted files, submodules not set up), each in plain words
+  with a one-line reason and its action (Open, Commit…, Push…, Pull…, Sync…, Set Up…). Three shown, "+N more".
+  All clear: "Everything is committed and pushed, as of the fetch at …" (orange note when never fetched).
+- **Repo list**: column headings, only the parent and repos with something to report ("N more in sync": the work repo
+  has 78 submodules), "–" instead of ↑0 ↓0, "not pushed" for branches the remote doesn't have, tooltips.
+- **Buttons say what they'll do**: "Commit 7 files…" / "Push 2 commits…" / disabled "Nothing to commit";
+  "Pull 3 new…"; "Fetching…".
+- **Background line**: fetching now (download only), last fetch failed (orange, with git's message), or "Fetched 8:20 PM
+  · next in 12 min"; a "?" explains what runs in the background (read-only status, download-only fetch, nothing acts
+  without a plan card) and the menu bar icon's three states.
+

@@ -156,8 +156,8 @@ struct HistoryWorkspace: View {
             Section("Local · \(local.count)") {
                 ForEach(local) { branch in
                     treeRow(branch.name, symbol: branch.isHead ? "checkmark.circle.fill" : "arrow.triangle.branch",
-                            tint: branch.isHead ? .accentColor : .secondary, detail: branch.ahead.map { ahead in
-                                "↑\(ahead) ↓\(branch.behind ?? 0)" })
+                            tint: branch.isHead ? .accentColor : .secondary, detail: branch.syncLabel)
+                        .help(branch.syncHelp)
                         .tag(HistoryQuery.Revisions.ref(branch.name))
                         .contextMenu { BranchMenuItems(branch: branch, branches: branches, repository: repository, session: session, showsHistoryItem: false) }
                 }

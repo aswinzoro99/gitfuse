@@ -191,7 +191,7 @@ struct BranchPopover: View {
     private func detail(_ branch: BranchInfo) -> String {
         if branch.kind == .local {
             if branch.upstream == nil { return "local only" }
-            if let ahead = branch.ahead, let behind = branch.behind, ahead + behind > 0 { return "↑\(ahead) ↓\(behind)" }
+            if let label = branch.syncLabel { return label }
         }
         return ""
     }
