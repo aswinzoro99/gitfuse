@@ -1141,3 +1141,22 @@ Owner: "I have an API key for Gemini; can we integrate the prefill commit messag
 - Not tried against the live API yet (needs the key).
 - A per-project "don't send this project's code" switch, if the company policy needs one.
 
+## Review before pushing (2026-11-09)
+
+Owner: "add an option to see the changes before pushing, as a final confirmation."
+
+### Built
+- **Push review** (`PushReviewSheet`, `PushReview` in GitFuseCore): per repository being pushed, where it goes (and
+  "new branch"), its outgoing commits, and the files they change on the remote with each file's diff. Read-only:
+  `git log <base>..HEAD` and `git diff <base> HEAD`, from the same base the secret / large-file checks scan
+  (`@{upstream}`, the commit before a new branch's oldest outgoing commit, or the empty tree; now kept in
+  `SyncDraft.Outgoing.base`). Submodule pointer moves appear as "submodule" files.
+- **Final confirmation**: with Settings › Safety › "Review the changes before every push" (on by default), the Push
+  sheet's button is "Review & Push…" (orange "Review & Push Anyway…" with warnings); the review's own button pushes.
+  With it off, "Review Changes…" is still there next to Push.
+
+### Verified
+- `SyncTests.reviewsWhatAPushSends` (fixtures, after the login commit: libs/core's two commits and files, the new
+  libs/network branch, the parent's file and submodule pointers; all read-only). 211 core tests.
+- Test copy: the Push sheet's button and the review (commits, files, diff).
+

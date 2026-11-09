@@ -20,10 +20,13 @@ enum PreferenceKey {
     static let geminiModel = "geminiModel"
     /// The Settings window's selected tab.
     static let settingsTab = "settingsTab"
+    /// Push shows the outgoing commits and diffs as a final confirmation before it pushes.
+    static let reviewBeforePush = "reviewBeforePush"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
             showWelcomeOnLaunch: true,
+            reviewBeforePush: true,
             showInMenuBar: true,
             autoFetchEnabled: true,
             autoFetchMinutes: 15,

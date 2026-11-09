@@ -66,6 +66,9 @@ public struct SyncDraft: Sendable {
         public var commits: Int
         public var files: Int
         public var pointers: Int
+        /// Where the outgoing changes start: `@{upstream}`, the commit before the oldest new one, or git's empty tree
+        /// for a branch whose whole history is new. The same base the secret and large-file checks scanned.
+        public var base: String?
         public var id: String { repository }
     }
 
@@ -463,7 +466,8 @@ public enum PushPlanner {
             }.count
             outgoing.append(SyncDraft.Outgoing(repository: path, destination: "\(push.target.remote)/\(push.target.remoteBranch)",
                                                isNewBranch: push.target.isNew, commits: commits,
-                                               files: diffs.filter { $0.newPath != nil || $0.oldPath != nil }.count, pointers: pointers))
+                                               files: diffs.filter { $0.newPath != nil || $0.oldPath != nil }.count, pointers: pointers,
+                                               base: base))
         }
 
         // 4. The order: deepest first, parent last; parents ask git to check their submodules are on the remote.
@@ -523,7 +527,52 @@ public enum PushPlanner {
               let oldest = list.split(separator: "\n").first
         else { return nil }
         if await reader.hasCommit(path, "\(oldest)^") { return "\(oldest)^" }
-        return "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  // git's empty tree
+        return PushReview.emptyTree
+    }
+}
+
+// MARK: - Reviewing a push
+
+/// What a push sends, for the final look before pushing: each repository's outgoing commits and the file changes
+/// they add up to (`git log <base>..HEAD`, `git diff <base> HEAD`). Read-only.
+public enum PushReview {
+    /// git's empty tree: the base for a branch whose whole history is new to the remote.
+    public static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    public static let commitLimit = 200
+
+    public struct Repo: Identifiable, Sendable {
+        public var outgoing: SyncDraft.Outgoing
+        public var commits: [CommitSummary]
+        public var hasMoreCommits: Bool
+        /// Files (and submodule pointers) the push changes on the remote.
+        public var files: [FileDiff]
+        public var isTooLarge: Bool
+        public var id: String { outgoing.repository }
+    }
+
+    public static func load(_ outgoing: [SyncDraft.Outgoing], root: URL, runner: GitRunner, action: ActionContext) async -> [Repo] {
+        let reader = GitReader(runner: runner, root: root, action: action)
+        var repos: [Repo] = []
+        for item in outgoing {
+            let path = item.repository
+            let base = item.base ?? "@{upstream}"
+            var commits: [CommitSummary] = []
+            var hasMore = false
+            if case .success(let loaded) = await CommitSummaryLoader.load(base == emptyTree ? "HEAD" : "\(base)..HEAD", in: path, root: root,
+                                                                          runner: runner, limit: commitLimit, action: action) {
+                commits = loaded.commits
+                hasMore = loaded.hasMore
+            }
+            var files: [FileDiff] = []
+            var tooLarge = false
+            if let result = await reader.run(path, ["diff"] + DiffLoader.formatOptions + ["--find-renames", base, "HEAD", "--"]),
+               result.succeeded {
+                tooLarge = result.stdout.count > DiffLoader.maximumBytes
+                files = tooLarge ? [] : DiffParser.parse(result.stdout)
+            }
+            repos.append(Repo(outgoing: item, commits: commits, hasMoreCommits: hasMore, files: files, isTooLarge: tooLarge))
+        }
+        return repos
     }
 }
 

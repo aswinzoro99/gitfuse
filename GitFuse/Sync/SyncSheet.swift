@@ -7,6 +7,8 @@ struct SyncSheet: View {
     @Bindable var flow: SyncFlow
     let session: ProjectSession
     let close: () -> Void
+    @AppStorage(PreferenceKey.reviewBeforePush) private var reviewBeforePush = true
+    @State private var showsReview = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,6 +39,21 @@ struct SyncSheet: View {
         }
         .frame(width: 760)
         .frame(minHeight: 380, idealHeight: 680, maxHeight: 880)
+        #if DEBUG
+        .task {
+            // GITFUSE_DEBUG_SYNC=<project>:push:review opens the review once the checks are done.
+            guard ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SYNC"]?.hasSuffix(":push:review") == true else { return }
+            for _ in 0..<200 where flow.draft == nil || flow.phase != .review { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(1))
+            showsReview = true
+        }
+        #endif
+        .sheet(isPresented: $showsReview) {
+            PushReviewSheet(flow: flow, session: session, push: {
+                showsReview = false
+                Task { await flow.run() }
+            }) { showsReview = false }
+        }
     }
 
     // MARK: Header
@@ -250,11 +267,24 @@ struct SyncSheet: View {
                 .disabled(flow.draft?.isEmpty ?? true)
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
                 if let draft = flow.draft, !draft.isEmpty {
-                    if flow.kind == .push, draft.hasWarnings {
+                    if flow.kind == .push, reviewBeforePush {
+                        // The review is the final confirmation; its own button pushes.
+                        Button(draft.hasWarnings ? "Review & Push Anyway…" : "Review & Push…") { showsReview = true }
+                            .buttonStyle(.borderedProminent)
+                            .tint(draft.hasWarnings ? .orange : .accentColor)
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .disabled(draft.isBlocked)
+                    } else if flow.kind == .push, draft.hasWarnings {
+                        Button("Review Changes…") { showsReview = true }
+                            .disabled(draft.isBlocked)
                         Button("Push anyway") { Task { await flow.run() } }
                             .disabled(draft.isBlocked)
                             .keyboardShortcut(.return, modifiers: .command)
                     } else {
+                        if flow.kind == .push {
+                            Button("Review Changes…") { showsReview = true }
+                                .disabled(draft.isBlocked)
+                        }
                         Button(runTitle(draft)) { Task { await flow.run() } }
                             .buttonStyle(.borderedProminent)
                             .keyboardShortcut(.return, modifiers: .command)

@@ -111,8 +111,12 @@ private struct SyncSettings: View {
 }
 
 private struct SafetySettings: View {
+    @AppStorage(PreferenceKey.reviewBeforePush) private var reviewBeforePush = true
+
     var body: some View {
         Form {
+            Toggle("Review the changes before every push", isOn: $reviewBeforePush)
+                .help("Push opens a review of the outgoing commits and their diffs; its Push button is the final confirmation")
             LabeledContent("Before pushing", value: "Secret scan · warn over 5 MB · block over 100 MB")
             LabeledContent("Undo points", value: "refs/gitfuse/snapshots/<time>")
             Text("Commits, pulls, merges, rebases and cherry-picks save an undo point first. Undo is offered until you push, as a plan with the exact commands. Destructive commands (reset --hard, branch -D, discarding changes) always need an extra confirmation.")

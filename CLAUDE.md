@@ -74,7 +74,7 @@ It is built for the owner's personal daily use first; monetization and public re
   [--env GITFUSE_DEBUG_SELECT=<project>:<repo path>] [--env GITFUSE_DEBUG_HIDE_LOG=1] [--env GITFUSE_DEBUG_TERMINAL=<command>]
   [--env GITFUSE_DEBUG_SELECT_CHANGE=<project>:<repo>:<file or pointer/<path>> [--env GITFUSE_DEBUG_STAGE_SELECTED=1]]
   [--env GITFUSE_DEBUG_SHOW_DISCARD=<project>[:<filter>]] [--env GITFUSE_DEBUG_COMMIT=<project>:<message> [--env GITFUSE_DEBUG_COMMIT_RUN=<branch>]]
-  [--env GITFUSE_DEBUG_SYNC=<project>:pull|push|sync|update|setup[:run]] [--env GITFUSE_DEBUG_MODE=changes|history|branches|sequences]
+  [--env GITFUSE_DEBUG_SYNC=<project>:pull|push|sync|update|setup[:run] (push:review opens the push review)] [--env GITFUSE_DEBUG_MODE=changes|history|branches|sequences]
   [--env GITFUSE_DEBUG_HISTORY_SELECT=<n>] [--env GITFUSE_DEBUG_BRANCH_MERGE=<branch>] [--env GITFUSE_DEBUG_BRANCH_POPOVER=<project>] [--env GITFUSE_DEBUG_PREFILL=<project>]
   [--env GITFUSE_DEBUG_REF_SHEET=<project>:<repo>:reset|checkout|tag|edit|rename|compare|worktree|newbranch|revert|undo|rebase|squash|drop[:<revision>][:continue|:run]]
   [--env GITFUSE_DEBUG_MENU_BAR=1 (hosts the menu bar popover in a window)] [--env GITFUSE_DEBUG_QUICK_RUN=<project>] [--env GITFUSE_DEBUG_UNDO=<project>] [--env GITFUSE_DEBUG_SETTINGS=1] [--env GITFUSE_DEBUG_PROJECT_SETTINGS=<project>] [--env GITFUSE_DEBUG_SEQUENCE=<project>:<sequence>[:<var>=<value>][:run]]

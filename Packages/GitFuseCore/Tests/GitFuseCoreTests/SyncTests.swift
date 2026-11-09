@@ -76,6 +76,31 @@ import Testing
         #expect(pushes.map(\.repository) == ["libs/design-system/icons", "libs/core", "libs/network", "libs/design-system", "android-app"])
     }
 
+    @Test func reviewsWhatAPushSends() async throws {
+        let fixtures = try FreshFixtures()
+        let root = fixtures.androidApp
+        try await commitLoginFeature(root)
+        let draft = await PushPlanner.draft(try await snapshot(root), runner: runner, action: sink.context(), rootName: "android-app")
+        let reviewSink = RecordingSink()
+
+        let review = await PushReview.load(draft.outgoing, root: root, runner: runner, action: reviewSink.context("Review"))
+
+        #expect(review.map(\.id) == draft.outgoing.map(\.repository))
+        let core = try #require(review.first { $0.id == "libs/core" })
+        #expect(core.outgoing.base == "@{upstream}")
+        #expect(core.commits.map(\.subject) == ["Login", "Add token refresh"])
+        #expect(Set(core.files.compactMap(\.newPath)) == ["src/auth/Session.kt", "src/auth/TokenRefresher.kt"])
+        // A branch new to the remote: its commits since it left the remote's history.
+        let network = try #require(review.first { $0.id == "libs/network" })
+        #expect(network.outgoing.isNewBranch && network.commits.map(\.subject) == ["Login"])
+        #expect(network.files.compactMap(\.newPath) == ["src/RetryInterceptor.kt"])
+        // The parent: its own file and the submodule commits it now records.
+        let parent = try #require(review.first { $0.id == "" })
+        #expect(parent.files.contains { $0.newPath == "app/src/main/java/LoginScreen.kt" })
+        #expect(parent.files.contains { $0.isGitlink && $0.newPath == "libs/core" })
+        #expect(await reviewSink.records.allSatisfy { $0.commandClass == .readOnly && !$0.isFailure })
+    }
+
     @Test func blocksSecretsUntilMarkedAndWarnsAboutLargeFiles() async throws {
         let fixtures = try FreshFixtures()
         let core = fixtures.androidApp.appending(path: "libs/core")
