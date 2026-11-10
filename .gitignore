@@ -15,3 +15,6 @@ xcuserdata/
 
 # LLVM coverage output from running instrumented binaries
 *.profraw
+
+# IntelliJ / Android Studio
+.idea/
