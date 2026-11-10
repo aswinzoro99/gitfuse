@@ -31,6 +31,9 @@ public struct SyncCheck: Identifiable, Hashable, Sendable {
         case noDetachedHeads
         case noLargeFiles
         case noSecrets
+        case conflictMarkers(repository: String)
+        case debugLeftovers(repository: String)
+        case noLeftovers
     }
 
     public var kind: Kind
@@ -328,6 +331,72 @@ public enum SecretScanner {
     }
 }
 
+/// Things left in by accident, in the added lines of outgoing changes: conflict markers from a merge, and debug prints
+/// in code files (not in tests or comments). Warnings only: a print can be meant. TODOs aren't flagged; they're often
+/// deliberate.
+public enum LeftoverScanner {
+    public enum Kind: Hashable, Sendable {
+        case conflictMarker
+        case debugPrint
+    }
+
+    public struct Finding: Hashable, Sendable {
+        public var path: String
+        public var line: Int
+        public var kind: Kind
+        /// The line, trimmed.
+        public var text: String
+    }
+
+    /// Debug-print patterns by file extension; `(^|[^\w.])` keeps `logger.print(` and `myprint(` out.
+    static func debugPatterns(forPath path: String) -> [String] {
+        switch (path as NSString).pathExtension.lowercased() {
+        case "dart": [#"(^|[^\w.])print\("#]
+        case "swift": [#"(^|[^\w.])(print|debugPrint|dump)\("#]
+        case "kt", "kts", "java": [#"System\.out\.print(ln)?\("#, #"(^|[^\w.])println\("#, #"\.printStackTrace\(\)"#]
+        case "js", "jsx", "ts", "tsx", "mjs", "cjs", "vue": [#"console\.(log|debug)\("#, #"(^|[^\w.])debugger\s*;?\s*$"#]
+        case "py": [#"(^|[^\w.])breakpoint\(\)"#, #"pdb\.set_trace\(\)"#]
+        default: []
+        }
+    }
+
+    static func isTest(_ path: String) -> Bool {
+        let lower = "/" + path.lowercased()
+        return ["/test/", "/tests/", "/__tests__/", "/androidtest/", "/integration_test/"].contains { lower.contains($0) }
+            || ["_test.", ".test.", ".spec.", "tests.swift", "test.kt", "test.java"].contains { lower.contains($0) }
+    }
+
+    public static func scan(_ diffs: [FileDiff]) -> [Finding] {
+        var findings: [Finding] = []
+        for diff in diffs where !diff.isBinary && !diff.isGitlink {
+            let path = diff.newPath ?? diff.oldPath ?? ""
+            let patterns = isTest(path) ? [] : debugPatterns(forPath: path).compactMap { try? Regex($0) }
+            for hunk in diff.hunks {
+                for line in hunk.lines where line.kind == .added {
+                    let text = line.text
+                    if text.hasPrefix("<<<<<<< ") || text == "<<<<<<<" || text.hasPrefix(">>>>>>> ") || text == ">>>>>>>" {
+                        findings.append(Finding(path: path, line: line.newNumber ?? 0, kind: .conflictMarker, text: text))
+                        continue
+                    }
+                    let trimmed = text.trimmingCharacters(in: .whitespaces)
+                    guard !patterns.isEmpty, !["//", "#", "*", "/*", "<!--"].contains(where: trimmed.hasPrefix) else { continue }
+                    if patterns.contains(where: { trimmed.firstMatch(of: $0) != nil }) {
+                        findings.append(Finding(path: path, line: line.newNumber ?? 0, kind: .debugPrint, text: trimmed))
+                    }
+                }
+            }
+        }
+        return findings
+    }
+
+    /// "lib/a.dart line 4, lib/b.dart line 9 and 2 more".
+    static func places(_ findings: [Finding]) -> String {
+        let shown = findings.prefix(3).map { "\($0.path) line \($0.line)" }
+        let more = findings.count - shown.count
+        return ListFormatter.localizedString(byJoining: shown + (more > 0 ? ["\(more) more"] : []))
+    }
+}
+
 /// "Push…": readiness checks and the push order (deepest submodules first, parent last).
 public enum PushPlanner {
     public static let warnSize = 5 * 1024 * 1024
@@ -420,6 +489,7 @@ public enum PushPlanner {
 
         // 3. Outgoing content: secrets, large files, the summary.
         var foundSecret = false
+        var foundLeftover = false
         var largest: (path: String, size: Int)?
         for push in pushes {
             let path = push.node.path
@@ -439,6 +509,23 @@ public enum PushPlanner {
                                         title: "Possible secret in \(name(path))",
                                         detail: "\(finding.path) line \(finding.line) matches a \(finding.kind) pattern. Pushing would publish it to \(push.target.remote).",
                                         excerpt: finding.masked))
+            }
+            let leftovers = LeftoverScanner.scan(diffs)
+            let markers = leftovers.filter { $0.kind == .conflictMarker }
+            if let first = markers.first {
+                foundLeftover = true
+                checks.append(SyncCheck(kind: .conflictMarkers(repository: path), level: .warning,
+                                        title: "Conflict markers in \(name(path))",
+                                        detail: "\(LeftoverScanner.places(markers)) still \(markers.count == 1 ? "has a" : "have") <<<<<<< or >>>>>>> line from a merge. Code usually won't build like this.",
+                                        excerpt: "\(first.path):\(first.line)  \(first.text)"))
+            }
+            let prints = leftovers.filter { $0.kind == .debugPrint }
+            if let first = prints.first {
+                foundLeftover = true
+                checks.append(SyncCheck(kind: .debugLeftovers(repository: path), level: .warning,
+                                        title: prints.count == 1 ? "A debug print in \(name(path))" : "\(prints.count) debug prints in \(name(path))",
+                                        detail: "Added in \(LeftoverScanner.places(prints)). Remove \(prints.count == 1 ? "it" : "them") if \(prints.count == 1 ? "it was" : "they were") only for debugging.",
+                                        excerpt: "\(first.path):\(first.line)  \(first.text)"))
             }
             for diff in diffs where !diff.isDeletedFile {
                 guard let file = diff.newPath,
@@ -510,6 +597,10 @@ public enum PushPlanner {
             if !foundSecret {
                 checks.append(SyncCheck(kind: .noSecrets, level: .passed, title: "No secrets found",
                                         detail: "No added line matches a known key or token pattern."))
+            }
+            if !foundLeftover {
+                checks.append(SyncCheck(kind: .noLeftovers, level: .passed, title: "No debug prints or conflict markers",
+                                        detail: "In the added lines of code files (tests and comments aren't checked)."))
             }
         } else {
             checks.append(SyncCheck(kind: .nothingToDo, level: .passed, title: "Nothing to push",

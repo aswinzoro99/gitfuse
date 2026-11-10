@@ -40,7 +40,7 @@ import Testing
     }
 
     @Test func fetchesEveryRepositoryWithARemote() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let graph = try await snapshot(fixtures.androidApp).graph
 
         let failures = await Fetcher.fetchAll(graph.initialized.map(\.path), root: graph.root, runner: runner,
@@ -52,7 +52,7 @@ import Testing
     }
 
     @Test func pushesChildrenFirstAndTheParentLast() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         try await commitLoginFeature(root)
 
@@ -77,7 +77,7 @@ import Testing
     }
 
     @Test func reviewsWhatAPushSends() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         try await commitLoginFeature(root)
         let draft = await PushPlanner.draft(try await snapshot(root), runner: runner, action: sink.context(), rootName: "android-app")
@@ -101,13 +101,16 @@ import Testing
         #expect(await reviewSink.records.allSatisfy { $0.commandClass == .readOnly && !$0.isFailure })
     }
 
-    @Test func blocksSecretsUntilMarkedAndWarnsAboutLargeFiles() async throws {
-        let fixtures = try FreshFixtures()
+    @Test func blocksSecretsUntilMarkedAndWarnsAboutLargeFilesAndLeftovers() async throws {
+        let fixtures = try await FreshFixtures.make()
         let core = fixtures.androidApp.appending(path: "libs/core")
         try "object Keys {\n    const val MAPS = \"AIzaSyA1234567890abcdefghijklmnopqrstuv\"\n}\n"
             .write(to: core.appending(path: "Keys.kt"), atomically: true, encoding: .utf8)
         try Data(count: 6 * 1024 * 1024).write(to: core.appending(path: "big.bin"))
-        _ = try rawGit(["add", "Keys.kt", "big.bin"], in: core)
+        try "fun debug(items: List<String>) {\n    println(\"items: $items\")\n}\n"
+            .write(to: core.appending(path: "Debug.kt"), atomically: true, encoding: .utf8)
+        try "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\n".write(to: core.appending(path: "notes.txt"), atomically: true, encoding: .utf8)
+        _ = try rawGit(["add", "Keys.kt", "big.bin", "Debug.kt", "notes.txt"], in: core)
         _ = try teammateGit(["commit", "-q", "-m", "Keys"], in: core)
 
         let draft = await PushPlanner.draft(try await snapshot(fixtures.androidApp), runner: runner, action: sink.context(),
@@ -120,6 +123,12 @@ import Testing
         let large = try #require(draft.checks.first { $0.kind == .largeFile(repository: "libs/core", path: "big.bin") })
         #expect(large.level == .warning)
         #expect(draft.isBlocked)
+        // Left-in debugging and conflict markers: warnings, never blocks.
+        let prints = try #require(draft.checks.first { $0.kind == .debugLeftovers(repository: "libs/core") })
+        #expect(prints.level == .warning && prints.title == "A debug print in libs/core" && prints.detail.contains("Debug.kt line 2"))
+        let markers = try #require(draft.checks.first { $0.kind == .conflictMarkers(repository: "libs/core") })
+        #expect(markers.level == .warning && markers.detail.contains("notes.txt line 1"))
+        #expect(!draft.checks.contains { $0.kind == .noLeftovers })
 
         let marked = await PushPlanner.draft(try await snapshot(fixtures.androidApp), runner: runner, action: sink.context(),
                                              rootName: "android-app", notSecrets: [secret.kind])
@@ -128,7 +137,7 @@ import Testing
     }
 
     @Test func explainsARejectedPushAndFixesItByRebasing() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         // A teammate pushes to the parent's feature/login first.
         let teammate = try fixtures.teammateClone()
@@ -159,7 +168,7 @@ import Testing
     }
 
     @Test func pullMovesSubmodulesToWhatTheParentRecordsAndKeepsLocalChanges() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         // A teammate commits in network (another file than the one changed locally) and records it in the parent.
         let teammate = try fixtures.teammateClone()
@@ -188,7 +197,7 @@ import Testing
     }
 
     @Test func pullStopsInsteadOfOverwritingLocalChanges() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let teammate = try fixtures.teammateClone()
         let network = teammate.appending(path: "libs/network")

@@ -44,23 +44,41 @@ private actor FixtureBuilder {
             build = Task.detached {
                 // A separate folder from the owner's manual fixtures, so tests never rebuild a repo the app has open.
                 let target = FileManager.default.temporaryDirectory.appending(path: "gitfuse-test-fixtures")
-                let process = Process()
-                process.executableURL = URL(filePath: "/bin/bash")
-                process.arguments = [Fixtures.repositoryRoot.appending(path: "Scripts/make-fixtures.sh").path, target.path]
-                process.standardOutput = FileHandle.nullDevice
-                let stderr = Pipe()
-                process.standardError = stderr
-                try process.run()
-                let message = stderr.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                guard process.terminationStatus == 0 else {
-                    throw FixtureError(message: String(decoding: message, as: UTF8.self))
-                }
+                try await makeFixtures(at: target)
                 return FilePaths.canonical(target)
             }
         }
         return try await build!.value
     }
+}
+
+/// Runs `Scripts/make-fixtures.sh <target>` and waits for it without holding a thread. It takes seconds, and two dozen
+/// tests build fixtures at once: waiting with `waitUntilExit` held Swift's few concurrency threads and starved the
+/// timing tests' timers (they then failed their bounds in the full parallel run). git's messages go to a file, not a
+/// pipe, so a chatty script can't fill a pipe and stall.
+func makeFixtures(at target: URL) async throws {
+    let log = FileManager.default.temporaryDirectory.appending(path: "gitfuse-fixtures-\(UUID().uuidString).log")
+    FileManager.default.createFile(atPath: log.path, contents: nil)
+    let handle = try FileHandle(forWritingTo: log)
+    defer {
+        try? handle.close()
+        try? FileManager.default.removeItem(at: log)
+    }
+    let process = Process()
+    process.executableURL = URL(filePath: "/bin/bash")
+    process.arguments = [Fixtures.repositoryRoot.appending(path: "Scripts/make-fixtures.sh").path, target.path]
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = handle
+    let status: Int32 = try await withCheckedThrowingContinuation { continuation in
+        process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
+        do {
+            try process.run()
+        } catch {
+            process.terminationHandler = nil
+            continuation.resume(throwing: error)
+        }
+    }
+    guard status == 0 else { throw FixtureError(message: (try? String(contentsOf: log, encoding: .utf8)) ?? "exit \(status)") }
 }
 
 /// A private set of fixtures (working clones and their bare remotes) for tests that push, pull or fetch.
@@ -71,19 +89,15 @@ struct FreshFixtures {
     var pointerLab: URL { root.appending(path: "work/pointer-lab") }
     var remotes: URL { root.appending(path: "remotes") }
 
-    init() throws {
-        folder = try TemporaryDirectory("gitfuse-fresh")
-        let process = Process()
-        process.executableURL = URL(filePath: "/bin/bash")
-        process.arguments = [Fixtures.repositoryRoot.appending(path: "Scripts/make-fixtures.sh").path,
-                             folder.url.appending(path: "fixtures").path]
-        process.standardOutput = FileHandle.nullDevice
-        let stderr = Pipe()
-        process.standardError = stderr
-        try process.run()
-        let message = stderr.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw FixtureError(message: String(decoding: message, as: UTF8.self)) }
+    private init(folder: TemporaryDirectory) {
+        self.folder = folder
+    }
+
+    /// A new private set, built without blocking a thread (see `makeFixtures`).
+    static func make() async throws -> FreshFixtures {
+        let folder = try TemporaryDirectory("gitfuse-fresh")
+        try await makeFixtures(at: folder.url.appending(path: "fixtures"))
+        return FreshFixtures(folder: folder)
     }
 
     /// A teammate's clone of android-app (submodules initialized), with an identity.

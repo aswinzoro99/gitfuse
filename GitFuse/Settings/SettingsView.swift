@@ -255,7 +255,9 @@ private struct PrefillSettings: View {
             }
             Section {
                 SectionNote("Prefill (in the commit box) sends this to Google's Gemini API (\(GeminiClient.host)) with your key: the staged diff of each repository being committed (lock and generated files by name only, at most \(PrefillContextLoader.maximumDiffCharacters / 1000)k characters), the submodule commits the parent will record, the branch name and the last 15 commit subjects. Nothing is sent until you click Prefill, and “What was sent” under the commit box shows it exactly.")
-                SectionNote("Check that your company allows sending its code to Gemini before using Prefill on work repositories.", tint: .orange)
+                SectionNote("Prefill sends the staged code. For a work repository whose code mustn't leave the company, turn off "
+                            + "“Prefill may send code to Gemini” in its Project Settings: then only file names, line counts and commit "
+                            + "messages go. “Why did this fail?” and Summarize never send code.", tint: .orange)
             } header: {
                 Text("What's sent")
             }

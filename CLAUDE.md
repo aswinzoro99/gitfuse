@@ -67,17 +67,19 @@ It is built for the owner's personal daily use first; monetization and public re
   Organizer, exports the app, writes `~/Desktop/GitFuse-<version>.dmg`; ad-hoc signed until Phase 10).
 - Fixtures: `Scripts/make-fixtures.sh [dir]` (default `$TMPDIR/gitfuse-fixtures`); the working repo is
   `<dir>/work/android-app`. Speed tests at the owner's scale: `Scripts/make-many-submodules.sh [dir] [count=78]`
-  (`<dir>/work/app`, packages on `release/12_nov` named in `.gitmodules`).
+  (`<dir>/work/app`, packages on `release/12_nov` named in `.gitmodules`). Owner's manual-test playground:
+  `Scripts/make-playground.sh [dir]` (default `~/GitFuse-Playground`, re-run to reset; `<dir>/work/super-app` with 34
+  submodules, one scenario per package, teammate clones in `<dir>/teammate/`; what to try is in `<dir>/PLAYGROUND.md`).
 - Looking at the UI without screen-recording permission (Debug builds, `GitFuse/App/DebugHarness.swift`):
   `open -n --env CFFIXED_USER_HOME=<scratch>/home --env GITFUSE_SNAPSHOT_DIR=<scratch>/shots
   [--env GITFUSE_DEBUG_OPEN=<path>[:+<path>]] [--env GITFUSE_DEBUG_SHOW_SWITCHER=<project>]
   [--env GITFUSE_DEBUG_SELECT=<project>:<repo path>] [--env GITFUSE_DEBUG_HIDE_LOG=1] [--env GITFUSE_DEBUG_TERMINAL=<command>]
   [--env GITFUSE_DEBUG_SELECT_CHANGE=<project>:<repo>:<file or pointer/<path>> [--env GITFUSE_DEBUG_STAGE_SELECTED=1]]
   [--env GITFUSE_DEBUG_SHOW_DISCARD=<project>[:<filter>]] [--env GITFUSE_DEBUG_COMMIT=<project>:<message> [--env GITFUSE_DEBUG_COMMIT_RUN=<branch>]]
-  [--env GITFUSE_DEBUG_SYNC=<project>:pull|push|sync|update|setup[:run] (push:review opens the push review)] [--env GITFUSE_DEBUG_MODE=changes|history|branches|sequences]
-  [--env GITFUSE_DEBUG_HISTORY_SELECT=<n>] [--env GITFUSE_DEBUG_BRANCH_MERGE=<branch>] [--env GITFUSE_DEBUG_BRANCH_POPOVER=<project>] [--env GITFUSE_DEBUG_PREFILL=<project>]
+  [--env GITFUSE_DEBUG_SYNC=<project>:pull|push|sync|update|setup[:run] (push:review opens the push review; GITFUSE_DEBUG_PUSH_SUBMODULE=1 selects its first submodule)] [--env GITFUSE_DEBUG_MODE=changes|history|branches|sequences]
+  [--env GITFUSE_DEBUG_HISTORY_SELECT=<n> [--env GITFUSE_DEBUG_HISTORY_POINTER=1 (opens its first moved submodule)]] [--env GITFUSE_DEBUG_BRANCH_MERGE=<branch>] [--env GITFUSE_DEBUG_BRANCH_POPOVER=<project>] [--env GITFUSE_DEBUG_PREFILL=<project>]
   [--env GITFUSE_DEBUG_REF_SHEET=<project>:<repo>:reset|checkout|tag|edit|rename|compare|worktree|newbranch|revert|undo|rebase|squash|drop|switch[:<revision>][:continue|:run]]
-  [--env GITFUSE_DEBUG_MENU_BAR=1 (hosts the menu bar popover in a window)] [--env GITFUSE_DEBUG_QUICK_RUN=<project>] [--env GITFUSE_DEBUG_UNDO=<project>] [--env GITFUSE_DEBUG_SETTINGS=1] [--env GITFUSE_DEBUG_PROJECT_SETTINGS=<project>] [--env GITFUSE_DEBUG_SEQUENCE=<project>:<sequence>[:<var>=<value>][:run]]
+  [--env GITFUSE_DEBUG_MENU_BAR=1 (hosts the menu bar popover in a window)] [--env GITFUSE_DEBUG_WHATS_NEW=<project>] [--env GITFUSE_DEBUG_FAILURE_HELP=1 (opens the first "Why did this fail?" popover)] [--env GITFUSE_DEBUG_QUICK_RUN=<project>] [--env GITFUSE_DEBUG_UNDO=<project>] [--env GITFUSE_DEBUG_SETTINGS=1] [--env GITFUSE_DEBUG_PROJECT_SETTINGS=<project>] [--env GITFUSE_DEBUG_SEQUENCE=<project>:<sequence>[:<var>=<value>][:run]]
   build/Build/Products/Debug/GitFuse.app --args -ApplePersistenceIgnoreState YES [-didCompleteFirstLaunch NO]`.
   The app writes PNGs of each window every 1.5 s: `<window>.png`, `<window>-layers.png`, `<window>-sidebar.png` (the
   split view's sidebar is a glass panel, so its hosting views are composited separately) and `<window>-composite.png`

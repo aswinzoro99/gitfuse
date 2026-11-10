@@ -412,6 +412,9 @@ private struct RecordDetails: View {
             if !record.stderr.text.isEmpty {
                 OutputBlock(text: limited(record.stderr.text), isError: record.isFailure)
             }
+            if record.isFailure, case .exited = record.status {
+                FailureHelpButton(arguments: record.arguments, output: record.stderr.text + "\n" + record.stdout.text)
+            }
             if record.stdout.text.count + record.stderr.text.count > Self.displayLimit, !showsFullOutput {
                 Button("Show all output") { showsFullOutput = true }
                     .buttonStyle(.link)

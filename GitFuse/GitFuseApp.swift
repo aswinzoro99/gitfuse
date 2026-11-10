@@ -232,6 +232,8 @@ private struct AppCommands: Commands {
             Button(session?.actionScope == nil ? "Push…" : "Push \(session?.actionScopeName ?? "")…") { session?.beginSync(.push) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
                 .disabled(session?.assessment == nil)
+            Button("What's New on the Remote…") { session?.showsWhatsNew = true }
+                .disabled(session?.assessment == nil)
             Divider()
             // Submodules: what the selected submodule (or every submodule) should be at.
             Button(session?.submoduleScopeName.map { "Update \($0)…" } ?? "Update Submodules…") { session?.beginSync(.sync) }

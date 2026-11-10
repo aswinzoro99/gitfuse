@@ -20,6 +20,8 @@ public struct PrefillContext: Hashable, Sendable {
     public var recentSubjects: [String]
     /// Some diff text was left out to stay within the size limit.
     public var isShortened: Bool
+    /// The staged code was included; false = only file names and line counts (Project Settings).
+    public var codeSent = true
 
     public var fileCount: Int { repos.map(\.fileCount).reduce(0, +) }
     public var isEmpty: Bool { repos.allSatisfy { $0.diff.isEmpty && $0.submoduleLog.isEmpty } }
@@ -40,8 +42,9 @@ public enum PrefillContextLoader {
     /// - Parameters:
     ///   - repositories: The repositories the commit includes (deepest first), root-relative.
     ///   - graph: To find each repository's submodules.
+    ///   - includeCode: false = send each staged file's name, status and line counts instead of its diff.
     public static func load(repositories: [String], graph: RepoGraph, root: URL, rootName: String, runner: GitRunner,
-                            action: ActionContext) async -> PrefillContext {
+                            includeCode: Bool = true, action: ActionContext) async -> PrefillContext {
         let reader = GitReader(runner: runner, root: root, action: action)
         var repos: [PrefillContext.Repo] = []
         var budget = maximumDiffCharacters
@@ -50,7 +53,11 @@ public enum PrefillContextLoader {
             let branch = await reader.text(path, ["branch", "--show-current"]).flatMap { $0.isEmpty ? nil : $0 }
             var diff = ""
             var fileCount = 0
-            if let result = await reader.run(path, ["--literal-pathspecs", "diff", "--cached", "--ignore-submodules=all", "--find-renames"]
+            if !includeCode {
+                let files = await stagedFileList(path, reader: reader)
+                fileCount = files.count
+                diff = files.map { "\($0)\n" }.joined()
+            } else if let result = await reader.run(path, ["--literal-pathspecs", "diff", "--cached", "--ignore-submodules=all", "--find-renames"]
                                                 + DiffLoader.formatOptions + ["--"]),
                result.succeeded {
                 let files = splitByFile(result.stdoutText)
@@ -94,7 +101,35 @@ public enum PrefillContextLoader {
         }
         let subjects = (await reader.text("", ["log", "-n", "15", "--no-merges", "--no-show-signature", "--format=%s"]))?
             .split(separator: "\n").map(String.init) ?? []
-        return PrefillContext(repos: repos, recentSubjects: subjects, isShortened: isShortened)
+        var context = PrefillContext(repos: repos, recentSubjects: subjects, isShortened: isShortened)
+        context.codeSent = includeCode
+        return context
+    }
+
+    /// "M  lib/src/payments_service.dart  (+3 −1)" per staged file, from `diff --cached --name-status -z` and
+    /// `--numstat -z` (machine formats): what changed, without the code.
+    static func stagedFileList(_ path: String, reader: GitReader) async -> [String] {
+        let base = ["--literal-pathspecs", "diff", "--cached", "--ignore-submodules=all", "--no-color"]
+        guard let names = await reader.run(path, base + ["--find-renames", "--name-status", "-z", "--"]), names.succeeded else { return [] }
+        var counts: [String: (added: String, deleted: String)] = [:]
+        if let numstat = await reader.run(path, base + ["--no-renames", "--numstat", "-z", "--"]), numstat.succeeded {
+            for record in numstat.stdout.split(separator: 0) {
+                let fields = record.split(separator: 0x09, maxSplits: 2, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+                if fields.count == 3 { counts[fields[2]] = (fields[0], fields[1]) }
+            }
+        }
+        var lines: [String] = []
+        var fields = names.stdout.split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }[...]
+        while let status = fields.popFirst(), !status.isEmpty {
+            let isPair = status.hasPrefix("R") || status.hasPrefix("C")
+            guard let first = fields.popFirst() else { break }
+            let second = isPair ? fields.popFirst() : nil
+            let file = second ?? first
+            let label = isPair ? "\(first) → \(file)" : file
+            let numbers = counts[file].map { $0.added == "-" ? "  (binary)" : "  (+\($0.added) −\($0.deleted))" } ?? ""
+            lines.append("\(status.prefix(1))  \(label)\(numbers)")
+        }
+        return lines
     }
 
     /// A diff split at each `diff --git` line, with the file's path (new side).
@@ -140,6 +175,10 @@ public enum CommitMessagePrompt {
             if !repo.diff.isEmpty { text += repo.diff }
             if !repo.submoduleLog.isEmpty { text += "Submodule commits it records:\n\(repo.submoduleLog)\n" }
             if repo.diff.isEmpty, repo.submoduleLog.isEmpty { text += "(records the new commits of its submodules above)\n" }
+        }
+        if !context.codeSent {
+            text += "\n(Only the changed files' names and line counts are given, not their code: describe the change from those "
+                + "and from the commit messages.)\n"
         }
         if context.isShortened { text += "\n(Some of the diff was left out to keep this short.)\n" }
         return text

@@ -6,7 +6,7 @@ import Testing
 /// sent anywhere in these tests).
 @Suite(.serialized) struct PrefillTests {
     @Test func collectsWhatWillBeCommittedReadOnly() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let runner = GitRunner(installation: testInstallation())
         let sink = RecordingSink()
@@ -35,6 +35,20 @@ import Testing
         #expect(prompt.contains("## libs/core · branch feature/login"))
         #expect(prompt.contains("## android-app (the parent) · branch feature/login"))
         #expect(prompt.contains("- Start login feature: core on feature/login"))
+
+        // Without code (Project Settings): names, status and line counts; submodule commit messages still go.
+        let noCode = await PrefillContextLoader.load(repositories: ["libs/core", ""], graph: graph, root: root, rootName: "android-app",
+                                                     runner: runner, includeCode: false, action: sink.context("Prefill"))
+        let listed = try #require(noCode.repos.first)
+        #expect(!noCode.codeSent && listed.fileCount == 2)
+        #expect(listed.diff.contains("M  src/auth/Session.kt  (+"))
+        #expect(listed.diff.contains("pubspec.lock"))
+        let stagedCode = try rawGit(["-C", "libs/core", "diff", "--cached", "--", "src/auth/Session.kt"], in: root)
+        let codeLine = try #require(stagedCode.split(separator: "\n").first { $0.hasPrefix("+") && !$0.hasPrefix("+++") })
+        let noCodePrompt = CommitMessagePrompt.userText(noCode)
+        #expect(!noCodePrompt.contains(String(codeLine.dropFirst())))
+        #expect(noCodePrompt.contains("not their code") && noCodePrompt.contains("Add token refresh"))
+        #expect(await sink.records.allSatisfy { $0.commandClass == .readOnly && !$0.isFailure })
     }
 
     @Test func shortensLargeDiffs() {

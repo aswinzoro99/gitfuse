@@ -201,6 +201,14 @@ struct ProjectWindow: View {
                     session.prefillCommitMessage()
                 }
             }
+            // GITFUSE_DEBUG_WHATS_NEW=<project>: opens What's New once status is read.
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_WHATS_NEW"] == session.name {
+                Task {
+                    for _ in 0..<150 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(1))
+                    session.showsWhatsNew = true
+                }
+            }
             // GITFUSE_DEBUG_BRANCH_POPOVER=<project>: opens the toolbar's branch popup.
             if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_BRANCH_POPOVER"] == session.name {
                 Task {
@@ -347,6 +355,9 @@ struct ProjectWindow: View {
         }
         .sheet(item: $session.prefillSent) { result in
             PrefillSentSheet(result: result) { session.prefillSent = nil }
+        }
+        .sheet(isPresented: $session.showsWhatsNew) {
+            WhatsNewSheet(session: session) { session.showsWhatsNew = false }
         }
         .onChange(of: session.requestedMode) { _, mode in
             guard let mode else { return }

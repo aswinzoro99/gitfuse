@@ -74,6 +74,10 @@ final class ProjectSession: Identifiable {
     var drawerTab: DrawerTab = .commandLog
     /// The submodule suggestion the owner hid with "Not Now" (it comes back when the suggestion changes).
     var dismissedSuggestion: SubmoduleSuggestion?
+    /// What's New (fetched commits not pulled yet) is open.
+    var showsWhatsNew = false
+    /// The incoming commits the owner hid with "Not Now" (`incomingKey`); the banner returns when more arrive.
+    var dismissedIncoming: String?
     /// Stage/unstage actions queued or running (the Changes header shows a spinner when they take a moment).
     private(set) var pendingIndexWrites = 0
     /// The last queued stage/unstage action; the next one waits for it (see `enqueueIndexWrite`).

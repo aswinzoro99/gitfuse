@@ -39,7 +39,7 @@ import Testing
     }
 
     @Test func theRepoTreeKnowsWhichBranchASubmoduleFollows() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         _ = try git(["config", "--file", ".gitmodules", "submodule.libs/core.branch", "feature/login"], root)
         let graph = try await snapshot(root).graph
@@ -50,7 +50,7 @@ import Testing
     // MARK: Sync
 
     @Test func syncFastForwardsABranchThatIsBehindWhatTheParentUses() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let designSystem = root.appending(path: "libs/design-system")
         let old = try git(["rev-parse", "HEAD"], designSystem)
@@ -76,7 +76,7 @@ import Testing
     }
 
     @Test func syncPutsASubmoduleOnTheBranchGitmodulesNamesAfterTheParentSwitchesBranch() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let network = root.appending(path: "libs/network")
         // A teammate starts release/2 in network; the parent's branch uses that commit and names the branch.
@@ -117,7 +117,7 @@ import Testing
     }
 
     @Test func syncAddsTheAfterUpdateCommandOnlyWhenSomethingMoves() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let tool = ToolCommand(program: "echo", arguments: ["pub", "get"])
         let nothing = await SubmoduleSyncPlanner.draft(try await snapshot(root), runner: runner, action: sink.context(),
@@ -136,7 +136,7 @@ import Testing
     // MARK: Update
 
     @Test func updateFastForwardsToTheRemoteBranchAndStagesTheNewCommitInTheParent() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let teammate = try fixtures.teammateClone()
         let teammateDesign = teammate.appending(path: "libs/design-system")
@@ -167,7 +167,7 @@ import Testing
     }
 
     @Test func updateLeavesASubmoduleOnAnotherBranchAlone() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         _ = try git(["config", "--file", ".gitmodules", "submodule.libs/core.branch", "main"], root)
         let draft = await SubmoduleUpdatePlanner.draft(try await snapshot(root), runner: runner, action: sink.context(),
@@ -180,7 +180,7 @@ import Testing
     // MARK: Set up
 
     @Test func setUpInitializesSubmodulesThatWereNeverCheckedOut() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.root.appending(path: "work/android-app-uninit")
         let graph = try await snapshot(root).graph
         let plan = SubmoduleSetupPlanner.plan(graph, rootName: "android-app")
@@ -233,7 +233,7 @@ import Testing
     // MARK: Scope
 
     @Test func pullingOnlyTheParentLeavesSubmodulesWhereTheyAre() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let teammate = try fixtures.teammateClone()
         let network = teammate.appending(path: "libs/network")

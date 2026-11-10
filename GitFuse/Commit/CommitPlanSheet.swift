@@ -821,6 +821,9 @@ struct FailureOutput: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack {
+                if step.tool == nil {
+                    FailureHelpButton(arguments: step.arguments, output: text.isEmpty ? fallback : text)
+                }
                 Spacer()
                 Button("Copy output") { Pasteboard.copy(text.isEmpty ? fallback : text) }
                     .buttonStyle(.link)

@@ -18,6 +18,8 @@ final class QuickActionRun: Identifiable {
     let title: String
     let commandLine: String
     let repository: String
+    /// The first step's git arguments (for "Why did this fail?").
+    var arguments: [String] = []
     var state: State = .running
     /// The action that puts things back (nil when there's nothing sensible to undo).
     var undo: BranchAction?
@@ -51,6 +53,7 @@ extension ProjectSession {
         let plan = BranchPlanner.plan(action, repository: repository, root: root, repositoryName: repositoryName(repository))
         let run = QuickActionRun(title: plan.title.components(separatedBy: " · ").first ?? plan.title,
                                  commandLine: plan.steps.map(\.commandLine).joined(separator: "  &&  "), repository: repository)
+        run.arguments = plan.steps.first?.arguments ?? []
         quickAction = run
         let previousBranch = status?.statuses[repository]?.branch
         let previousCommit = status?.statuses[repository]?.headCommit
@@ -117,6 +120,7 @@ struct QuickActionToast: View {
                 Text(run.title).fontWeight(.semibold)
                 if case .failed(let message) = run.state {
                     Text(message).font(.callout).foregroundStyle(.red).lineLimit(3).textSelection(.enabled)
+                    FailureHelpButton(arguments: run.arguments, output: message)
                 } else {
                     Text("$ " + run.commandLine).font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                         .truncationMode(.middle).textSelection(.enabled).help(run.commandLine)

@@ -11,13 +11,17 @@ public struct ProjectSettings: Codable, Hashable, Sendable {
     /// A command run after Pull, Sync or Update moved repositories to other commits (e.g. `flutter pub get`), as the
     /// plan's last step. nil = the project's default (see `afterUpdateTool`); "" = none.
     public var afterUpdateCommand: String?
+    /// Prefill may send the staged code to Gemini (nil = yes). Off: only file names, line counts and commit messages
+    /// are sent, for code that mustn't leave the company.
+    public var prefillSendsCode: Bool?
 
     public init(leftAlone: Set<String> = [], autoFetchMinutes: Int? = nil, largeFileWarningMB: Int? = nil,
-                afterUpdateCommand: String? = nil) {
+                afterUpdateCommand: String? = nil, prefillSendsCode: Bool? = nil) {
         self.leftAlone = leftAlone
         self.autoFetchMinutes = autoFetchMinutes
         self.largeFileWarningMB = largeFileWarningMB
         self.afterUpdateCommand = afterUpdateCommand
+        self.prefillSendsCode = prefillSendsCode
     }
 
     /// The command to run after versions change: the one set, or `flutter pub get` for a Flutter project (a

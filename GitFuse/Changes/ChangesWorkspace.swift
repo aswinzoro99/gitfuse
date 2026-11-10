@@ -17,6 +17,7 @@ struct ChangesWorkspace: View {
         VStack(spacing: 0) {
             OperationBanner(session: session)
             SubmoduleSuggestionBanner(session: session)
+            WhatsNewBanner(session: session)
             split
         }
     }

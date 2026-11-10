@@ -51,6 +51,9 @@ struct PointerMoveHeader<Actions: View>: View {
                     .foregroundStyle(move.tint)
                     .fixedSize()
                 Spacer(minLength: 8)
+                if move.added.count >= 5 {
+                    SummarizeButton(groups: [CommitDigestGroup(name: title, commits: move.added, total: move.addedCount)])
+                }
                 actions
             }
             Text(move.fromTo)

@@ -74,6 +74,21 @@ struct ProjectSettingsSheet: View {
                 Text("Sync")
             }
             GroupBox {
+                Form {
+                    Toggle("Prefill may send code to Gemini", isOn: Binding {
+                        session.settings.prefillSendsCode ?? true
+                    } set: {
+                        session.settings.prefillSendsCode = $0 ? nil : false
+                    })
+                    Text("Off: Prefill sends only the changed files' names and line counts, the branch and commit messages. "
+                         + "Turn it off for code that mustn't leave your company. Other Gemini features never send code.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(4)
+            } label: {
+                Text("Gemini")
+            }
+            GroupBox {
                 HStack {
                     let count = staleUndoPoints?.values.reduce(0) { $0 + $1.count } ?? 0
                     Text(staleUndoPoints == nil ? "Checking…"

@@ -1241,3 +1241,83 @@ no conflict editor. There was one (per-conflict Yours / Theirs / Both), so item 
 - Test copies: conflict editor on a real merge conflict; unified and side-by-side diff with syntax colours and word
   highlight; commit box; combined History on the fixtures; a quick Checkout (toast with the command).
 
+
+## Submodules made simple: what changed, not two hashes (2026-11-10)
+
+The owner found the sidebar confusing (branch, ↑0 ↓0, a change count and one of eight badges on every submodule, plus a
+legend drawn over the list), and said the one thing VS Code lacks is seeing *what* changed when a submodule's commit
+moves, instead of two hashes. An analysis of VS Code 1.145 and Android Studio 2026.2 (their shipped git code) showed
+both show only the two hashes (VS Code: plain `git diff`, "Subproject commit a/b"; Android Studio: a two-pane diff of
+the hashes). GitFuse already had the commit list, buried under explanations, with no way to open a commit.
+
+### Built
+1. **Sidebar** (`RepoSidebar`): one line per repository: name, branch, ↑/↓ only when non-zero (`AheadBehindLabel
+   hidesZero`), change count. Shown only when something is wrong: "⚠ detached" (amber, only when that submodule has
+   changes; quiet gray otherwise, since `submodule update` leaves submodules detached), "not initialized", "can't read
+   status". Removed: the pointer badges ("matches", "behind parent", …), the root's "N with new commits", and the
+   legend (`PointerExplanation.legend` deleted). The status line sits below the list instead of over it.
+2. **`PointerMove`** (core, `Repo/PointerMove.swift`): from → to, the commits added and removed (lists capped, counts
+   full), and why they can't be listed (not fetched, not initialized). `summary` in plain words: "1 new commit",
+   "goes back 1 commit", "2 new, 1 removed", "commit not fetched". Built from status's `PointerReport` (no new git
+   calls) or loaded with `rev-parse --verify`, `rev-list --left-right --count`, `log -z --format=`; refuses to run in an
+   uninitialized folder (`git -C` would run in the parent).
+3. **One view for a moved submodule** (`Shared/PointerMoveView.swift`): header (submodule, summary, `from → to`, what
+   to do if a commit is missing: Fetch), the commits (New / No longer included), and the selected commit's files and
+   diff (History's `CommitDetailView`). Used by:
+   - Changes: the pointer row reads "packages/payments 1 new commit · Retry failed UPI payments once"; its health label
+     is gone. Selecting it opens the view (Stage / Unstage, Open).
+   - History: a commit's moved submodules are rows that open the view in a sheet. Fixes the count, which stopped at 20.
+   - Push review: a submodule shows its commits instead of the "Subproject commit" text.
+4. Going backwards stays visible where it matters: red "goes back N commits" with the commits that drop out (Changes,
+   History, Push review). Unpushed submodule commits stay a push-time check. Detached commits stay blocked at commit time.
+5. Playground: merges dated with their feature (they sorted above everything).
+
+### Verified
+- 217 core tests (new: `PointerMoveTests`: wording, both directions on the fixture, missing commit, no git in an
+  uninitialized folder). Xcode scheme green.
+- Test copies on the playground: payments (1 new commit + its diff), profile (goes back, Stage disabled, red note),
+  History sheet for "Bump dependencies" (legacy goes back), push review on packages/legacy, sidebar at 300 pt.
+
+### Tip for VS Code
+`git config --global diff.submodule log` makes VS Code's (and git's) submodule diff list the commit messages.
+
+## Gemini where it helps, and checks that don't need it (2026-11-10)
+
+From the review of the earlier AI ideas: build the ones that send no code or don't need AI at all; drop the conflict
+helper (a wrong merge hides a bug), "split my changes", plain-English History search and sequences from a sentence.
+Rules for every Gemini feature: only on a click, the exact text shown before sending ("What Gemini would get"),
+never runs anything itself, and the Keychain is read only when asking (never while drawing).
+
+### Built
+1. **"Why did this fail?"** next to every failed command (plan cards, Command log, quick-action toasts):
+   `GitFailureCatalog` (core) explains the ~25 most common failures (rejected push, protected branch, login, network,
+   `index.lock`, changes in the way, conflicts, divergent branches, detached HEAD, no upstream, missing identity, a
+   submodule commit never pushed, `protocol.file`, dubious ownership…) with what to do in GitFuse. Matching git's
+   message only picks a help text; nothing depends on it. Unknown messages: "Ask Gemini" with `GitFailurePrompt`
+   (the command and git's output only, URL credentials and key patterns masked).
+2. **What's New** (`Sync/WhatsNew.swift`): after a fetch, a banner "N new commits on the remote" (Not Now hides it
+   until more arrive) and Project › What's New on the Remote…: every repository on a branch behind its upstream, with
+   the commits it would get (`IncomingLoader`: `log HEAD..@{upstream}`), each commit's files and diff, Fetch Again and
+   Pull All…. **Summarize** asks Gemini for a few bullets from the commit messages and authors only
+   (`CommitDigestPrompt`); also on a submodule move that brings 5 or more commits.
+3. **Prefill without code**, per project (Project Settings › Gemini, `ProjectSettings.prefillSendsCode`): only the
+   staged files' status, names and line counts (`diff --cached --name-status -z` / `--numstat -z`), the branch and
+   commit messages. "What was sent" says whether code went.
+4. **Push leftovers, no AI** (`LeftoverScanner`): warnings (not blocks) for conflict markers (`<<<<<<< `/`>>>>>>> `
+   lines) and debug prints by language (Dart `print(`, Swift `print(`/`debugPrint(`/`dump(`, Kotlin/Java `println(`/
+   `System.out.print`/`printStackTrace()`, JS/TS `console.log(`/`debugger`, Python `breakpoint()`/`pdb`), skipping
+   tests and comments. TODOs aren't flagged: they're often deliberate. Flutter's `debugPrint` isn't flagged.
+5. Tests: fixtures are now built without blocking a thread (`makeFixtures`): 24 tests waiting on the script with
+   `waitUntilExit` starved the timing tests' timers in the parallel scheme run (they failed their 20 s bounds now
+   and then).
+
+### Verified
+- 222 core tests (new: `AssistTests`; Prefill without code and leftover push checks inside the existing Prefill and
+  push tests). `swift test` and the Xcode scheme green, the scheme three times in a row.
+- Test copies: What's New on the playground (7 commits in 5 repos, a commit's diff), the banner, the push checks, a
+  rejected push on scratch fixtures with its "Why did this fail?" popover. Gemini itself wasn't called (it would use
+  the owner's key).
+
+### Playground
+rebase_lab's "WIP debugging" commit now adds a real `print(` (Push warns about it); teammate_lab and ui_kit show in
+What's New.

@@ -97,7 +97,7 @@ import Testing
     }
 
     @Test func stashesSeveralReposAndBringsChangesBack() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let plan = Stasher.stashPlan(["", "libs/core"], message: "WIP login", includeUntracked: true, root: root, rootName: "android-app")
         #expect(try await run(plan).succeeded)

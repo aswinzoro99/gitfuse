@@ -62,7 +62,7 @@ import Testing
     }
 
     @Test func runsAnExpandedSequenceThroughThePlanEngine() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let runner = GitRunner(installation: testInstallation())
         let sink = RecordingSink()
         let graph = try await RepoOpener(runner: runner).assess(fixtures.androidApp, action: sink.context()).get().graph

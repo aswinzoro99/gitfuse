@@ -28,6 +28,7 @@ extension ProjectSession {
         }
         guard let runner = appModelRunner, let graph, !commitCandidates.isEmpty else { return }
         let repositories = commitCandidates
+        let includeCode = settings.prefillSendsCode ?? true
         let model = UserDefaults.standard.string(forKey: PreferenceKey.geminiModel) ?? GeminiClient.defaultModel
         prefillNeedsKey = false
         commitBoxNote = nil
@@ -38,7 +39,7 @@ extension ProjectSession {
                 prefillTask = nil
             }
             let context = await PrefillContextLoader.load(
-                repositories: repositories, graph: graph, root: root, rootName: name, runner: runner,
+                repositories: repositories, graph: graph, root: root, rootName: name, runner: runner, includeCode: includeCode,
                 action: ActionContext(ActionInfo(title: "Prefill commit message"), recorder: log))
             guard !Task.isCancelled else { return }
             guard !context.isEmpty else {
@@ -59,7 +60,7 @@ extension ProjectSession {
                 commitMessage = message
                 prefillResult = PrefillResult(model: model, system: CommitMessagePrompt.systemInstruction, user: user, message: message,
                                               previousMessage: previous, fileCount: context.fileCount, repositoryCount: context.repos.count,
-                                              isShortened: context.isShortened)
+                                              isShortened: context.isShortened, codeSent: context.codeSent)
             } catch {
                 if error != .cancelled { showCommitBoxNote(error.explanation) }
             }
@@ -95,6 +96,8 @@ struct PrefillResult: Identifiable, Hashable {
     var fileCount: Int
     var repositoryCount: Int
     var isShortened: Bool
+    /// false: only file names, line counts and commit messages were sent (Project Settings).
+    var codeSent = true
 
     var summary: String {
         "\(fileCount) file\(fileCount == 1 ? "" : "s") in \(repositoryCount) repo\(repositoryCount == 1 ? "" : "s")"
@@ -113,6 +116,10 @@ struct PrefillSentSheet: View {
                 Text("POST \(GeminiClient.endpoint(model: result.model).absoluteString) · \(result.date.formatted(date: .omitted, time: .shortened)) · \(result.summary)\(result.isShortened ? " (shortened)" : "") · \((result.system.count + result.user.count) / 1000)k characters")
                     .font(.subheadline.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 Text("Your API key went in the x-goog-api-key header; it isn't shown here or in the Command log.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Label(result.codeSent ? "Code was sent (the staged diff). Turn this off per project in Project Settings."
+                      : "No code was sent: only file names, line counts and commit messages (Project Settings).",
+                      systemImage: result.codeSent ? "doc.text" : "lock.doc")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(16)

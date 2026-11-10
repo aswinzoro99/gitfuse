@@ -24,7 +24,7 @@ import Testing
     }
 
     @Test func undoesACascadeCommitAndBringsChangesBackStaged() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let sink = RecordingSink()
         let parentBefore = try rawGit(["rev-parse", "HEAD"], in: root)
@@ -60,7 +60,7 @@ import Testing
     }
 
     @Test func undoesADetachedFixByDeletingTheNewBranch() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let sink = RecordingSink()
         let before = try rawGit(["-C", "libs/network", "rev-parse", "HEAD"], in: root)
@@ -81,7 +81,7 @@ import Testing
     }
 
     @Test func undoesAPullWithKeepAndAllowsItAlthoughTheCommitsAreOnTheRemote() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let sink = RecordingSink()
         let mate = try fixtures.teammateClone()
@@ -109,7 +109,7 @@ import Testing
     }
 
     @Test func refusesAfterAPushOrAnotherCommit() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let sink = RecordingSink()
         _ = try rawGit(["-C", "libs/core", "add", "-A"], in: root)
@@ -129,7 +129,7 @@ import Testing
 
 @Suite struct UndoPruningTests {
     @Test func cleansUpAllButTheNewestUndoPointsWithConfirmation() async throws {
-        let fixtures = try FreshFixtures()
+        let fixtures = try await FreshFixtures.make()
         let root = fixtures.androidApp
         let runner = GitRunner(installation: testInstallation())
         let sink = RecordingSink()
