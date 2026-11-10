@@ -47,10 +47,14 @@ enum MainMode: String, CaseIterable, Identifiable {
         switch self {
         case .changes: "Changes"
         case .history: "History"
-        case .branches: "Branches"
+        case .branches: "Branch Board"
         case .sequences: "Sequences"
         }
     }
+
+    /// The toolbar's tabs. Branches live in History's list and the toolbar's branch popup; the drag-and-drop board is
+    /// in Project › Branch Board.
+    static let toolbarModes: [MainMode] = [.changes, .history, .sequences]
 }
 
 struct ProjectWindow: View {
@@ -75,12 +79,16 @@ struct ProjectWindow: View {
                         }
                     }
                     .overlay(alignment: .bottom) {
-                        if let offer = session.undoOffer {
+                        if let run = session.quickAction {
+                            QuickActionToast(run: run, session: session)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        } else if let offer = session.undoOffer {
                             UndoToast(offer: offer, session: session)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
                     .animation(.snappy, value: session.undoOffer?.id)
+                    .animation(.snappy, value: session.quickAction?.id)
                 } else {
                     ProjectDetail(session: session)
                 }
@@ -123,10 +131,11 @@ struct ProjectWindow: View {
             }
             ToolbarItem(placement: .automatic) {
                 Picker("View", selection: $mainMode) {
-                    ForEach(MainMode.allCases) { mode in Text(mode.title).tag(mode) }
+                    ForEach(MainMode.toolbarModes) { mode in Text(mode.title).tag(mode) }
+                    if mainMode == .branches { Text(MainMode.branches.title).tag(MainMode.branches) }
                 }
                 .pickerStyle(.segmented)
-                .help("Changes ⌃⌘1 · History ⌃⌘2 · Branches ⌃⌘3 · Sequences ⌃⌘4")
+                .help("Changes ⌃⌘1 · History ⌃⌘2 · Sequences ⌃⌘4 · Branch Board ⌃⌘3")
             }
             ToolbarItemGroup(placement: .automatic) {
                 SyncToolbarButtons(session: session)
@@ -220,6 +229,7 @@ struct ProjectWindow: View {
                     case "worktree": session.show(.compare(repository: repository, target: .workingTree(revision: revision),
                                                            title: "Your files compared with \(revision)"))
                     case "revert": session.present(.revert(commit: revision, subject: revision, isMerge: false), in: repository)
+                    case "switch": session.present(.switchTo(branch: revision), in: repository)
                     case "rebase", "squash", "drop":
                         // From <revision>; squash/drop set up the newest commit (squash: into the one before it).
                         let runner = session.appModelRunner!

@@ -134,6 +134,8 @@ public struct ConflictFile: Hashable, Sendable {
         case theirs
         /// Ours, then theirs.
         case both
+        /// Text the owner wrote for this block (a newline is added when it doesn't end with one).
+        case custom(String)
     }
 
     public var segments: [Segment]
@@ -205,6 +207,7 @@ public struct ConflictFile: Hashable, Sendable {
                 case .ours: output += conflict.ours
                 case .theirs: output += conflict.theirs
                 case .both: output += conflict.ours + conflict.theirs
+                case .custom(let text): output += text.isEmpty || text.hasSuffix("\n") ? text : text + "\n"
                 }
                 index += 1
             }

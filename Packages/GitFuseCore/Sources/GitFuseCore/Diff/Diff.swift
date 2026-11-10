@@ -69,6 +69,71 @@ public struct FileDiff: Hashable, Sendable {
         data.append(hunk.raw)
         return data
     }
+
+    /// A patch with only the selected lines of `hunk` (indexes into `hunk.lines`), built from git's own bytes, for
+    /// `git apply --cached --recount` (staging) or `--reverse` (unstaging, `reverse: true`). Like git-gui: when
+    /// staging, unselected removals stay as context and unselected additions are left out; when unstaging (the patch
+    /// is applied in reverse), the other way round. nil when no added or removed line is selected.
+    public func patch(for hunk: Hunk, selecting selected: Set<Int>, reverse: Bool) -> Data? {
+        guard hunk.lines.indices.contains(where: { selected.contains($0) && [.added, .removed].contains(hunk.lines[$0].kind) })
+        else { return nil }
+        // The hunk's raw lines: the @@ header, then one per DiffLine, in order.
+        var rawLines: [Data] = []
+        var start = hunk.raw.startIndex
+        while start < hunk.raw.endIndex {
+            let end = hunk.raw[start...].firstIndex(of: 0x0A).map { hunk.raw.index(after: $0) } ?? hunk.raw.endIndex
+            rawLines.append(Data(hunk.raw[start..<end]))
+            start = end
+        }
+        guard rawLines.count == hunk.lines.count + 1 else { return nil }
+        var body = Data()
+        var oldCount = 0
+        var newCount = 0
+        var previousKept = false
+        for (index, line) in hunk.lines.enumerated() {
+            var raw = rawLines[index + 1]
+            let isSelected = selected.contains(index)
+            switch line.kind {
+            case .context:
+                oldCount += 1
+                newCount += 1
+                previousKept = true
+            case .added:
+                if isSelected {
+                    newCount += 1
+                    previousKept = true
+                } else if reverse {
+                    raw[raw.startIndex] = 0x20  // stays staged: context for the reverse patch
+                    oldCount += 1
+                    newCount += 1
+                    previousKept = true
+                } else {
+                    previousKept = false
+                    continue
+                }
+            case .removed:
+                if isSelected {
+                    oldCount += 1
+                    previousKept = true
+                } else if reverse {
+                    previousKept = false
+                    continue
+                } else {
+                    raw[raw.startIndex] = 0x20  // not staged: still in the index, so context
+                    oldCount += 1
+                    newCount += 1
+                    previousKept = true
+                }
+            case .noNewlineMarker:
+                guard previousKept else { continue }
+            }
+            body.append(raw)
+        }
+        var data = rawHeader
+        data.append(Data("@@ -\(hunk.oldStart),\(oldCount) +\(hunk.newStart),\(newCount) @@\n".utf8))
+        data.append(body)
+        return data
+    }
 }
 
 /// Parses unified diff output from `git diff` (one or more files).

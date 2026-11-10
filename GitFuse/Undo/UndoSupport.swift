@@ -77,7 +77,7 @@ struct UndoPointNote: View {
         let repositories = UndoPlanner.repositories(changingHeadIn: plan)
         if !repositories.isEmpty {
             Label("Undo point first", systemImage: "arrow.uturn.backward.circle")
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .help("Before running, GitFuse saves an undo point in "
                       + repositories.map { $0.isEmpty ? (rootName.isEmpty ? "the parent" : rootName) : $0 }.joined(separator: ", ")
@@ -98,7 +98,7 @@ struct UndoToast: View {
                     HStack {
                         Text("Undo restores the snapshot from \(Format.clock(offer.point.date))").fontWeight(.semibold)
                         Spacer()
-                        Text(offer.point.reference).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text(offer.point.reference).font(.subheadline.monospaced()).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(offer.plan.steps) { step in
@@ -111,7 +111,7 @@ struct UndoToast: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
                     Text("Parent first, then each submodule. Nothing was pushed, so the remotes are untouched.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(14)
                 .frame(width: 560)
@@ -123,7 +123,7 @@ struct UndoToast: View {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title3)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(offer.point.title).fontWeight(.semibold).lineLimit(1)
-                    Text("Undo stays available until you push").font(.caption).foregroundStyle(.secondary)
+                    Text("Undo stays available until you push").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 12)
                 Button(offer.showsDetails ? "Details ⌃" : "Details ⌄") { offer.showsDetails.toggle() }

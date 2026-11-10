@@ -23,7 +23,6 @@ private struct RefSheetFrame<Content: View>: View {
             }
             content
             HStack {
-                Text("Next: a plan card with the exact commands. Nothing runs yet.").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
                 Button(continueTitle, action: proceed)
@@ -83,7 +82,7 @@ struct NewBranchSheet: View {
         }) {
             TextField("Name", text: $name, prompt: Text("feature/name"))
                 .textFieldStyle(.roundedBorder)
-            if exists { Label("\(trimmed) already exists.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
+            if exists { Label("\(trimmed) already exists.", systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.orange) }
             Picker("Start from", selection: $start) {
                 Text("Current commit (HEAD)").tag("")
                 if let startPoint, !branches.contains(where: { $0.name == startPoint }) {
@@ -91,12 +90,12 @@ struct NewBranchSheet: View {
                 }
                 ForEach(branches) { branch in Text(branch.name).tag(branch.name) }
             }
-            Toggle("Switch to it", isOn: $switchToIt)
+            Toggle("Checkout branch", isOn: $switchToIt)
             if startsFromRemote {
                 Toggle("Track \(start)", isOn: $track)
                 Text(track ? "Pull and push of \(trimmed.isEmpty ? "the new branch" : trimmed) will go to \(start), and GitFuse counts commits ahead and behind against it."
                      : "Off (like VS Code): the branch gets its own remote branch the first time you push it.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !submodules.isEmpty {
@@ -148,7 +147,7 @@ struct NewTagSheet: View {
         }) {
             TextField("Name", text: $name, prompt: Text("v1.0.0")).textFieldStyle(.roundedBorder)
             if existing.contains(trimmed) {
-                Label("A tag named \(trimmed) already exists.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                Label("A tag named \(trimmed) already exists.", systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.orange)
             }
             TextField("Message (optional)", text: $message, prompt: Text("Message (optional): makes an annotated tag with your name and the date"),
                       axis: .vertical)
@@ -185,7 +184,7 @@ struct RenameBranchSheet: View {
         }) {
             TextField("New name", text: $name).textFieldStyle(.roundedBorder)
             if existing.contains(trimmed), trimmed != branch {
-                Label("\(trimmed) already exists.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                Label("\(trimmed) already exists.", systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.orange)
             }
         }
         .onAppear { name = branch }
@@ -243,7 +242,7 @@ struct CheckoutRevisionSheet: View {
         let branch = branchName.trimmingCharacters(in: .whitespaces)
         let branchOK = detached || (isValidRefName(branchName) && !existing.contains(branch))
         RefSheetFrame(title: "Check out a tag or revision in \(session.repositoryName(repository))",
-                      continueTitle: detached ? "Check Out…" : "Create Branch…", canContinue: resolved != nil && branchOK,
+                      continueTitle: detached ? "Checkout…" : "Create Branch…", canContinue: resolved != nil && branchOK,
                       close: close, proceed: {
             guard let resolved else { return }
             let label = typed.count == 40 ? "\(BranchAction.short(typed)) “\(resolved.subject)”" : typed
@@ -261,7 +260,7 @@ struct CheckoutRevisionSheet: View {
                     ProgressView().controlSize(.small)
                 } else if let resolved {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    Text(BranchAction.short(resolved.hash)).font(.caption.monospaced())
+                    Text(BranchAction.short(resolved.hash)).font(.subheadline.monospaced())
                     Text(resolved.subject).lineLimit(1)
                 } else if !typed.isEmpty {
                     Image(systemName: "questionmark.circle").foregroundStyle(.orange)
@@ -278,13 +277,13 @@ struct CheckoutRevisionSheet: View {
             .pickerStyle(.radioGroup)
             .labelsHidden()
             if detached {
-                Text("You won't be on a branch. Commits made like that belong to no branch and are easy to lose; GitFuse warns you before committing. Switch back to a branch when you're done.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("Detached HEAD: commits made here belong to no branch. Checkout a branch when you're done.")
+                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 TextField("Branch name", text: $branchName, prompt: Text("new branch name"))
                     .textFieldStyle(.roundedBorder)
                 if existing.contains(branch) {
-                    Label("\(branch) already exists.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                    Label("\(branch) already exists.", systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.orange)
                 }
             }
         }
@@ -351,12 +350,12 @@ struct ResetSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(removed.prefix(6)) { commit in
                         HStack(spacing: 6) {
-                            Text(commit.shortHash).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Text(commit.shortHash).font(.subheadline.monospaced()).foregroundStyle(.secondary)
                             Text(commit.subject).lineLimit(1)
                         }
                         .font(.callout)
                     }
-                    if removed.count > 6 || hasMore { Text("…and more").font(.caption).foregroundStyle(.secondary) }
+                    if removed.count > 6 || hasMore { Text("…and more").font(.subheadline).foregroundStyle(.secondary) }
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -367,7 +366,7 @@ struct ResetSheet: View {
                 ForEach(ResetMode.allCases, id: \.self) { mode in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(Self.title(mode))
-                        Text(Self.detail(mode)).font(.caption).foregroundStyle(mode == .hard ? .red : .secondary)
+                        Text(Self.detail(mode)).font(.subheadline).foregroundStyle(mode == .hard ? .red : .secondary)
                     }
                     .tag(mode)
                 }

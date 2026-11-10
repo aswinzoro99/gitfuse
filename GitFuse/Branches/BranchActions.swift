@@ -36,6 +36,7 @@ extension BranchAction {
             }
         case .undoCommit: "Takes the last commit off the branch. Its changes come back staged, so you can fix them and commit again."
         case .editMessage: "Replaces the last commit's message. The files don't change; the commit gets a new hash."
+        case .amend: "Folds what's staged into the last commit and gives it this message. It isn't pushed yet, so this is safe."
         case .pushUpTo(let commit, let remote, let remoteBranch): "Sends \(remoteBranch)'s commits up to \(Self.short(commit)) to \(remote). Newer commits stay on your Mac."
         case .savePatch: "Writes the commit as a .patch file you can send to someone."
         case .rename(let branch, let to): "Renames \(branch) to \(to). The remote branch, if any, keeps its old name."
@@ -57,7 +58,7 @@ extension BranchAction {
         case .merge(let source): "Merge \(source) into the current branch"
         case .rebase(let onto): "Rebase the current branch onto \(onto)"
         case .fastForward(let to): "Fast-forward to \(to)"
-        case .switchAndMerge(let source, let target): "Switch to \(target) and merge \(source)"
+        case .switchAndMerge(let source, let target): "Checkout \(target) and merge \(source)"
         case .push(let branch, let remote, let remoteBranch, _): "Push \(branch) to \(remote)/\(remoteBranch)"
         case .update(let branch, let from, _): "Update \(branch) from \(from)"
         case .cherryPick(let commit, _, _): "Cherry-pick \(Self.short(commit))"
@@ -165,6 +166,13 @@ extension ProjectSession {
     /// Opens the action's plan card (with GitFuse's prediction once it's known). Nothing runs until Run.
     func present(_ action: BranchAction, in repository: String, notes extra: [String] = [],
                  onFinish: (@MainActor (PlanRunSummary) -> Void)? = nil) {
+        // Simple local actions run straight away with a toast (the command and Undo), like other git clients.
+        if onFinish == nil, extra.isEmpty, isQuick(action) {
+            if refSheet != nil { refSheet = nil }
+            showsBranchPopover = false
+            runQuick(action, in: repository)
+            return
+        }
         let plan = BranchPlanner.plan(action, repository: repository, root: root, repositoryName: repositoryName(repository))
         let model = ActionPlan(plan: plan, summary: action.summary, notes: extra + notes(for: action, in: repository), session: self)
         model.onFinish = onFinish
@@ -242,7 +250,7 @@ extension ProjectSession {
             switch action {
             case .switchTo, .switchAndMerge, .checkoutRemote, .merge, .rebase, .cherryPick, .revert, .checkoutRevision,
                  .checkoutAndRebase, .reset(_, _, .keep), .reset(_, _, .hard), .update(_, _, true), .fastForward:
-                notes.append("Submodules stay where they are. If this changes the commits they're recorded at, use Sync Submodules (⌃⌘J) afterwards.")
+                notes.append("Submodules stay where they are. If this changes the commits they're recorded at, use Update Submodules (⌃⌘J) afterwards.")
             default:
                 break
             }
@@ -363,7 +371,7 @@ struct BranchMenuItems: View {
         let head = branches.first(where: \.isHead)
         let headName = head?.name ?? "HEAD"
         if branch.kind == .local, !branch.isHead {
-            Button("Switch to \(branch.name)") { act(.switchTo(branch: branch.name)) }
+            Button("Checkout") { act(.switchTo(branch: branch.name)) }
         }
         if branch.kind == .remote, let local = branch.nameOnRemote {
             if branches.contains(where: { $0.kind == .local && $0.name == local }) {
@@ -371,12 +379,12 @@ struct BranchMenuItems: View {
                     act(.update(branch: local, from: branch.name, isCurrent: head?.name == local))
                 }
             } else {
-                Button("Check Out as \(local)") { act(.checkoutRemote(remoteBranch: branch.name, localName: local)) }
+                Button("Checkout as \(local)") { act(.checkoutRemote(remoteBranch: branch.name, localName: local)) }
             }
         }
         Button("New Branch from \(branch.name)…") { session.show(.newBranch(repository: repository, startPoint: branch.name)) }
         if let head, branch.kind == .local, !branch.isHead {
-            Button("Switch to \(branch.name) and Rebase onto \(head.name)") { act(.checkoutAndRebase(branch: branch.name, onto: head.name)) }
+            Button("Checkout and Rebase onto \(head.name)") { act(.checkoutAndRebase(branch: branch.name, onto: head.name)) }
         }
         if !branch.isHead {
             Divider()
@@ -440,7 +448,7 @@ struct TagMenuItems: View {
     var showsHistoryItem = true
 
     var body: some View {
-        Button("Check Out \(tag.name)…") { session.show(.checkoutRevision(repository: repository, revision: tag.name)) }
+        Button("Checkout \(tag.name)…") { session.show(.checkoutRevision(repository: repository, revision: tag.name)) }
         Button("New Branch from \(tag.name)…") { session.show(.newBranch(repository: repository, startPoint: tag.name)) }
         Divider()
         Button("Compare with HEAD") {
@@ -494,7 +502,7 @@ struct CommitMenuItems: View {
                 session.present(.revert(commit: commit.hash, subject: commit.subject, isMerge: commit.isMerge), in: repository)
             }
         }
-        Button("Check Out This Commit…") { session.show(.checkoutRevision(repository: repository, revision: commit.hash)) }
+        Button("Checkout Revision…") { session.show(.checkoutRevision(repository: repository, revision: commit.hash)) }
         Button("Show Diff with Working Tree") {
             session.show(.compare(repository: repository, target: .workingTree(revision: commit.hash),
                                   title: "Your files compared with \(commit.shortHash) “\(commit.subject)”"))

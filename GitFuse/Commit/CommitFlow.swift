@@ -34,6 +34,8 @@ final class CommitFlow: Identifiable {
     private(set) var reviewedPointers: [String: PointerReport] = [:]
 
     @ObservationIgnored private weak var session: ProjectSession?
+    /// Commit & Push: open Push when the commit is done.
+    var pushAfterwards = false
 
     @ObservationIgnored private var undoPoint: UndoPoint?
     @ObservationIgnored private var facts: [String: RepoCommitFacts] = [:]
@@ -129,6 +131,13 @@ final class CommitFlow: Identifiable {
             await session.offerUndo(undoPoint)
         }
         phase = result.succeeded ? .finished : .stopped
+        // Commit & Push: close this sheet and open Push (its checks and review are the confirmation).
+        if result.succeeded, pushAfterwards, let session {
+            try? await Task.sleep(for: .milliseconds(700))
+            if session.commitFlow === self { session.commitFlow = nil }
+            try? await Task.sleep(for: .milliseconds(300))
+            session.beginSync(.push, scope: .some(nil))
+        }
     }
 
     // MARK: Derived
@@ -151,12 +160,50 @@ extension CommitFlow: PlanProgressSource {
 }
 
 extension ProjectSession {
-    /// Opens the commit plan for what's checked.
-    func beginCommit() {
+    /// Opens the commit plan for what's checked (and, with `thenPush`, Push once it's committed).
+    func beginCommit(thenPush: Bool = false) {
         guard commitFlow == nil else { return }
         let flow = CommitFlow(session: self, message: commitMessage)
+        flow.pushAfterwards = thenPush
         commitFlow = flow
         Task { await flow.prepare() }
+    }
+
+    /// The repository Amend works on: the sidebar's selection, or the parent for All repos.
+    var amendRepository: String { actionScope ?? "" }
+    var amendRepositoryName: String { repositoryName(amendRepository) }
+
+    /// Turning Amend on checks the last commit isn't pushed and loads its message (as other clients do).
+    func setAmend(_ on: Bool) {
+        guard on else {
+            amendLastCommit = false
+            if commitMessage == amendLoadedMessage { commitMessage = "" }
+            return
+        }
+        let repository = amendRepository
+        ifNotPushed(after: "HEAD~1", in: repository, what: "Amending the last commit") { [weak self] in
+            guard let self, let runner = appModelRunner else { return }
+            Task {
+                let message = await HistoryLoader.message(of: "HEAD", repository: repository, root: self.root, runner: runner,
+                                                          action: ActionContext(.background("Read the last commit's message"), recorder: self.log))
+                self.amendLastCommit = true
+                if self.commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let message {
+                    self.commitMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.amendLoadedMessage = self.commitMessage
+                }
+            }
+        }
+    }
+
+    /// The Amend plan card: `git commit --amend -m <message>`, including what's staged in that repository.
+    func beginAmend() {
+        let message = commitMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { return }
+        present(.amend(message: message), in: amendRepository) { [weak self] result in
+            guard result.succeeded, let self else { return }
+            self.amendLastCommit = false
+            self.commitMessage = ""
+        }
     }
 
     /// Repositories that would commit right now with the message box's text (for the button's label).

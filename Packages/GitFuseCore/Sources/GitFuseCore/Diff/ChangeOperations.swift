@@ -149,6 +149,22 @@ public struct Stager: Sendable {
         return await run(GitRunner.arguments(inRepository: repository, arguments), action)
     }
 
+    /// Stages (or, with `reverse`, unstages) a patch built from selected lines (`FileDiff.patch(for:selecting:reverse:)`),
+    /// with `git apply --cached --recount` so git recounts the hunk's lines.
+    public func apply(patch: Data, in repository: String, reverse: Bool, action: ActionContext) async -> Result<Void, GitCommandError> {
+        let file = patchDirectory.appending(path: "\(UUID().uuidString).patch")
+        do {
+            try FileManager.default.createDirectory(at: patchDirectory, withIntermediateDirectories: true)
+            try patch.write(to: file)
+        } catch {
+            return .failure(GitCommandError(commandLine: "", message: "GitFuse couldn't write the patch file: \(error.localizedDescription)"))
+        }
+        var arguments = ["apply", "--cached", "--recount"]
+        if reverse { arguments.append("--reverse") }
+        arguments.append(file.path)
+        return await run(GitRunner.arguments(inRepository: repository, arguments), action)
+    }
+
     /// Deletes patch files older than `days`.
     public static func prunePatches(in directory: URL, olderThan days: Int = 30, now: Date = .now) {
         let cutoff = now.addingTimeInterval(-Double(days) * 86_400)

@@ -101,15 +101,15 @@ struct SyncSheet: View {
         switch (flow.kind, flow.phase) {
         case (.push, .review), (.push, .preparing): return scope.map { "Ready to push \($0)?" } ?? "Ready to push?"
         case (.pull, .review), (.pull, .preparing): return scope.map { "Pull \($0)" } ?? "Pull all"
-        case (.sync, .review), (.sync, .preparing): return scope.map { "Sync \($0)" } ?? "Sync submodules"
-        case (.update, .review), (.update, .preparing): return scope.map { "Update \($0)" } ?? "Update submodules to latest"
-        case (.setUp, .review), (.setUp, .preparing): return "Set up submodules"
+        case (.sync, .review), (.sync, .preparing): return scope.map { "Update \($0)" } ?? "Update submodules"
+        case (.update, .review), (.update, .preparing): return scope.map { "Update \($0) to latest remote" } ?? "Update submodules to latest remote"
+        case (.setUp, .review), (.setUp, .preparing): return "Initialize submodules"
         case (_, .running):
             return switch flow.kind {
             case .push: "Pushing…"
             case .pull: "Pulling…"
-            case .sync: "Syncing…"
-            case .update: "Updating…"
+            case .sync: "Updating submodules…"
+            case .update: "Updating to latest…"
             case .setUp: "Downloading submodules…"
             }
         case (.push, .finished): return "Pushed"
@@ -169,7 +169,7 @@ struct SyncSheet: View {
             case .pull: "Every repository is where it should be." + leftAlone
             case .sync: (skipped.isEmpty ? "Every submodule is at the commit its parent uses." : "Done.") + leftAlone
             case .update: "The new submodule commits are staged in Changes. Commit to share them." + leftAlone
-            case .setUp: "The submodules are downloaded. Sync puts them on their branches."
+            case .setUp: "The submodules are downloaded. Update Submodules puts them on their branches."
             }
         case .stopped:
             if flow.rejection != nil {
@@ -195,7 +195,7 @@ struct SyncSheet: View {
     private func badge(_ count: Int, _ text: String, _ tint: Color) -> some View {
         if count > 0 {
             Text("\(count) \(text)\(count == 1 || text == "pass" ? "" : "s")")
-                .font(.caption.weight(.medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(tint)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -211,7 +211,7 @@ struct SyncSheet: View {
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             if flow.phase == .review, !flow.runsAfterUpdate, flow.hasAfterUpdateStep {
                 Text("The after-update command is turned off for this run.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array((flow.execution?.plan ?? flow.runnablePlan ?? draft.plan).stages.enumerated()), id: \.element.id) { index, stage in
@@ -224,7 +224,7 @@ struct SyncSheet: View {
                                     FailureOutput(flow: flow, step: step)
                                 }
                             }
-                            Text(stage.steps.first?.explanation ?? "").font(.caption).foregroundStyle(.secondary)
+                            Text(stage.steps.first?.explanation ?? "").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -235,7 +235,7 @@ struct SyncSheet: View {
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
             if flow.kind == .push, draft.plan.steps.contains(where: { $0.arguments.contains("--recurse-submodules=check") }) {
                 Text("Parents push with --recurse-submodules=check, so git itself refuses if a recorded submodule commit isn't on its remote.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
         }
     }
@@ -320,9 +320,9 @@ struct SyncSheet: View {
         switch flow.kind {
         case .push: "Push \(draft.plan.stages.count == 1 ? "1 repo" : "\(draft.plan.stages.count) repos")"
         case .pull: "Pull"
-        case .sync: "Sync"
-        case .update: "Update"
-        case .setUp: "Set Up"
+        case .sync: "Update"
+        case .update: "Update to Latest"
+        case .setUp: "Initialize"
         }
     }
 
@@ -384,7 +384,7 @@ private struct ChecksSection: View {
                         Text(check.title).fontWeight(.semibold)
                         if check.level == .blocked {
                             Text(flow.kind == .push ? "Blocks push" : "Blocks pull")
-                                .font(.caption.weight(.medium)).foregroundStyle(.red)
+                                .font(.subheadline.weight(.medium)).foregroundStyle(.red)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(Capsule().fill(Color.red.opacity(0.13)))
                         }
@@ -434,7 +434,7 @@ private struct OutgoingTable: View {
                 GridRow {
                     Text("Repo"); Text("To"); Text("Commits").gridColumnAlignment(.trailing); Text("Files").gridColumnAlignment(.trailing)
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(.secondary)
                 Divider()
                 ForEach(outgoing) { item in
                     GridRow {
@@ -442,7 +442,7 @@ private struct OutgoingTable: View {
                         HStack(spacing: 6) {
                             Text(item.destination).foregroundStyle(.secondary)
                             if item.isNewBranch {
-                                Text("new branch").font(.caption.weight(.medium)).foregroundStyle(.blue)
+                                Text("new branch").font(.subheadline.weight(.medium)).foregroundStyle(.blue)
                                     .padding(.horizontal, 5).padding(.vertical, 1)
                                     .background(Capsule().fill(Color.blue.opacity(0.12)))
                             }
@@ -487,7 +487,7 @@ private struct RejectionPanel: View {
                             Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").foregroundStyle(.secondary)
                             Text(commit.subject)
                             Spacer()
-                            Text("\(commit.author) · \(Format.clock(commit.date))").font(.caption).foregroundStyle(.secondary)
+                            Text("\(commit.author) · \(Format.clock(commit.date))").font(.subheadline).foregroundStyle(.secondary)
                         }
                         .padding(8)
                         Divider()
@@ -517,7 +517,7 @@ private struct RejectionPanel: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(plan.steps) { step in
                             PlanCommandLine(flow: flow.fixExecution ?? ReviewOnly.shared, step: step)
-                            Text(step.explanation).font(.caption).foregroundStyle(.secondary).padding(.leading, 4)
+                            Text(step.explanation).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 4)
                             if let fix = flow.fixExecution, case .failed? = fix.states[step.id] {
                                 FailureOutput(flow: fix, step: step)
                             }
@@ -527,7 +527,7 @@ private struct RejectionPanel: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
                 }
                 Text("Never force-pushes. If combining hits a conflict, GitFuse stops there.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(0.6)))

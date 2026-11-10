@@ -50,14 +50,33 @@ struct OperationBanner: View {
     }
 }
 
-/// Resolve a conflicted file: pick yours, theirs or both for each conflict, then save and stage it.
+/// Resolve a conflicted file like VS Code's merge buttons: for each conflict, Accept Current (yours), Accept
+/// Incoming (theirs), Accept Both, or Edit your own; then Mark Resolved writes the file and stages it.
 struct ConflictEditorView: View {
     let session: ProjectSession
     let repository: String
     let change: FileChange
+    @Environment(\.typeIntoTerminal) private var typeIntoTerminal
     @State private var file: ConflictFile?
-    @State private var choices: [Int: ConflictFile.Choice] = [:]
+    @State private var modes: [Int: Mode] = [:]
+    @State private var edits: [Int: String] = [:]
     @State private var message: String?
+
+    enum Mode: Hashable { case current, incoming, both, edit }
+
+    /// What each conflict resolves to (nil until every one is decided).
+    private var choices: [Int: ConflictFile.Choice] {
+        var result: [Int: ConflictFile.Choice] = [:]
+        for (index, mode) in modes {
+            switch mode {
+            case .current: result[index] = .ours
+            case .incoming: result[index] = .theirs
+            case .both: result[index] = .both
+            case .edit: result[index] = .custom(edits[index] ?? "")
+            }
+        }
+        return result
+    }
 
     private var url: URL {
         (session.graph?.url(for: repository) ?? session.root).appending(path: change.path)
@@ -93,10 +112,30 @@ struct ConflictEditorView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(change.fileName).fontWeight(.semibold)
                 Text("\(repository.isEmpty ? session.name : repository) · \(file?.conflicts.count ?? 0) conflict\((file?.conflicts.count ?? 0) == 1 ? "" : "s")")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Open in Editor") { NSWorkspace.shared.open(url) }
+            if let file {
+                Menu("Accept All") {
+                    Button("All Current (yours)") { file.conflicts.indices.forEach { modes[$0] = .current } }
+                    Button("All Incoming (theirs)") { file.conflicts.indices.forEach { modes[$0] = .incoming } }
+                }
+                .fixedSize()
+            }
+            Menu("Open in") {
+                ForEach(Self.editors.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.id) != nil }, id: \.id) { editor in
+                    Button(editor.name) { open(with: editor.id) }
+                }
+                Button("Default App") { NSWorkspace.shared.open(url) }
+                if let typeIntoTerminal {
+                    Divider()
+                    Button("Merge Tool in Terminal (git mergetool)") {
+                        typeIntoTerminal(ShellQuoting.commandLine(executable: "git", arguments: ["mergetool", "--", change.path]),
+                                         repository.isEmpty ? "" : repository)
+                    }
+                }
+            }
+            .fixedSize()
             Button("Mark Resolved") { save() }
                 .buttonStyle(.borderedProminent)
                 .disabled(file.map { $0.resolved(choices) == nil } ?? true)
@@ -138,28 +177,48 @@ struct ConflictEditorView: View {
             HStack {
                 Text("Conflict \(index + 1)").font(.subheadline.weight(.semibold))
                 Spacer()
-                Picker("", selection: Binding(get: { choices[index] }, set: { choices[index] = $0 })) {
-                    Text("Yours").tag(ConflictFile.Choice?.some(.ours))
-                    Text("Theirs").tag(ConflictFile.Choice?.some(.theirs))
-                    Text("Both").tag(ConflictFile.Choice?.some(.both))
+                Picker("", selection: Binding(get: { modes[index] }, set: { mode in
+                    modes[index] = mode
+                    if mode == .edit, edits[index] == nil { edits[index] = conflict.ours + conflict.theirs }
+                })) {
+                    Text("Accept Current").tag(Mode?.some(.current))
+                    Text("Accept Incoming").tag(Mode?.some(.incoming))
+                    Text("Accept Both").tag(Mode?.some(.both))
+                    Text("Edit").tag(Mode?.some(.edit))
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 220)
+                .frame(width: 400)
             }
             HStack(alignment: .top, spacing: 10) {
-                side("Yours (\(conflict.oursLabel.isEmpty ? "HEAD" : conflict.oursLabel))", conflict.ours, .blue,
-                     chosen: choices[index] == .ours || choices[index] == .both)
-                side("Theirs (\(conflict.theirsLabel))", conflict.theirs, .purple,
-                     chosen: choices[index] == .theirs || choices[index] == .both)
+                side("Current · yours (\(conflict.oursLabel.isEmpty ? "HEAD" : conflict.oursLabel))", conflict.ours, .blue,
+                     chosen: modes[index] == .current || modes[index] == .both)
+                side("Incoming · theirs (\(conflict.theirsLabel))", conflict.theirs, .purple,
+                     chosen: modes[index] == .incoming || modes[index] == .both)
+            }
+            if modes[index] == .edit {
+                TextEditor(text: Binding(get: { edits[index] ?? "" }, set: { edits[index] = $0 }))
+                    .font(.callout.monospaced())
+                    .frame(minHeight: 80, maxHeight: 220)
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.green.opacity(0.6)))
+                    .help("What this conflict becomes in the file")
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(choices[index] == nil ? Color.orange : Color.green.opacity(0.6)))
+        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(modes[index] == nil ? Color.orange : Color.green.opacity(0.6)))
+    }
+
+    static let editors: [(id: String, name: String)] = [
+        ("com.microsoft.VSCode", "VS Code"), ("com.google.android.studio", "Android Studio"), ("com.apple.dt.Xcode", "Xcode"),
+    ]
+
+    private func open(with bundleID: String) {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 
     private func side(_ title: String, _ text: String, _ tint: Color, chosen: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(tint)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
             Text(text.isEmpty ? "(nothing)" : text)
                 .font(.callout.monospaced())
                 .textSelection(.enabled)
@@ -180,7 +239,8 @@ struct ConflictEditorView: View {
             return
         }
         file = parsed
-        choices = [:]
+        modes = [:]
+        edits = [:]
     }
 
     private func save() {
@@ -265,7 +325,7 @@ struct StashSheet: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(entry.title).lineLimit(1)
                                         Text("\(entry.reference) · \(entry.date.formatted(.relative(presentation: .named)))")
-                                            .font(.caption).foregroundStyle(.secondary)
+                                            .font(.subheadline).foregroundStyle(.secondary)
                                     }
                                     Spacer()
                                     Button("Apply") { open(Stasher.plan(.apply, entry, repository: path, root: session.root, name: name(path)), "Keeps the stash.") }

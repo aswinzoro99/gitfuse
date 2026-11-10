@@ -54,7 +54,7 @@ private struct SectionNote: View {
 
     var body: some View {
         Text(text)
-            .font(.caption)
+            .font(.subheadline)
             .foregroundStyle(tint)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -159,9 +159,17 @@ private struct SyncSettings: View {
 
 private struct SafetySettings: View {
     @AppStorage(PreferenceKey.reviewBeforePush) private var reviewBeforePush = true
+    @AppStorage(PreferenceKey.planCardsForSimpleActions) private var planCardsForSimpleActions = false
 
     var body: some View {
         SettingsForm {
+            Section {
+                Toggle("Show a plan card for simple actions too", isOn: $planCardsForSimpleActions)
+            } header: {
+                Text("Plan cards")
+            } footer: {
+                SectionNote("Checkout, new branch, rename, tracked branch and new tag normally run straight away and show the command with Undo. Commits, merges, rebases, pushes, deletes and anything across several repositories always show a plan card first.")
+            }
             Section("Pushing") {
                 Toggle("Review the changes before every push", isOn: $reviewBeforePush)
                 LabeledContent("Checks before pushing", value: "Secret scan · warn over 5 MB · block over 100 MB")
@@ -229,7 +237,7 @@ private struct PrefillSettings: View {
                 LabeledContent("Check") {
                     HStack {
                         if let check {
-                            Text(check).font(.caption).foregroundStyle(checkFailed ? .red : .secondary)
+                            Text(check).font(.subheadline).foregroundStyle(checkFailed ? .red : .secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Button(isChecking ? "Checking…" : "Check Key") { Task { await checkKey() } }
@@ -242,7 +250,7 @@ private struct PrefillSettings: View {
             } footer: {
                 if !hasKey {
                     Link("Get a key in Google AI Studio", destination: URL(string: "https://aistudio.google.com/apikey")!)
-                        .font(.caption)
+                        .font(.subheadline)
                 }
             }
             Section {

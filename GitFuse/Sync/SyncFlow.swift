@@ -103,7 +103,7 @@ final class SyncFlow: Identifiable {
         case .push: "Checking what would be pushed…"
         case .sync: "Comparing each submodule with the commit its parent uses…"
         case .update: "Working out the update…"
-        case .setUp: "Finding submodules that aren't set up…"
+        case .setUp: "Finding submodules that aren't initialized…"
         }
     }
 

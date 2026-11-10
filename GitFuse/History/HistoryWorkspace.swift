@@ -48,6 +48,10 @@ struct HistoryFilter: Equatable {
 struct HistoryWorkspace: View {
     @Bindable var session: ProjectSession
     @State private var commits: [HistoryCommit] = []
+    /// "All repos" in a project with submodules: every repository's commits in one timeline, newest first.
+    @State private var combined: [HistoryEntry] = []
+    @State private var combinedMarks: [String: HistoryMarks] = [:]
+    @State private var combinedDepth = 40
     @State private var rows: [GraphRow] = []
     @State private var search = ""
     /// `search` once the owner paused typing.
@@ -63,6 +67,12 @@ struct HistoryWorkspace: View {
     @State private var tagsExpanded = false
     @SceneStorage("historyListWidth") private var listWidth = 460.0
     @SceneStorage("historyShowsBranches") private var showsBranches = true
+
+    /// The sidebar's "All repos" in a project with submodules: one timeline across every repository.
+    private var isCombined: Bool {
+        if case .all? = session.selection, !(session.graph?.submodules.isEmpty ?? true) { return true }
+        return false
+    }
 
     private var repository: String {
         if case .repository(let path) = session.selection, session.graph?[path]?.isInitialized == true { return path }
@@ -92,6 +102,9 @@ struct HistoryWorkspace: View {
         var branch: String
         var fetched: Double
         var refs: Int
+        /// The combined timeline: any repository's commits or refs changing reloads it.
+        var combined: Bool
+        var allRefs: Int
     }
 
     /// Reload when the repository, the filters, HEAD, any ref (commit, branch, tag) or the remote refs change.
@@ -99,7 +112,8 @@ struct HistoryWorkspace: View {
         let status = session.status?.statuses[repository]
         return ReloadKey(repository: repository, filter: filter, search: searchText, head: status?.headCommit ?? "", branch: status?.branch ?? "",
                          fetched: session.status?.lastFetched[repository]?.timeIntervalSince1970 ?? 0,
-                         refs: session.status?.revisions[repository] ?? 0)
+                         refs: session.status?.revisions[repository] ?? 0, combined: isCombined,
+                         allRefs: isCombined ? (session.status?.revisions.values.reduce(0, +) ?? 0) : 0)
     }
 
     var body: some View {
@@ -207,7 +221,7 @@ struct HistoryWorkspace: View {
                     .help(showsBranches ? "Hide branches and tags" : "Show branches and tags")
                     .accessibilityLabel(showsBranches ? "Hide branches and tags" : "Show branches and tags")
                     Text("History").font(.headline)
-                    Text(session.repositoryName(repository))
+                    Text(isCombined ? "All repositories" : session.repositoryName(repository))
                         .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     if isLoading { ProgressView().controlSize(.small) }
@@ -220,7 +234,29 @@ struct HistoryWorkspace: View {
             Divider()
             if let error {
                 Text(error).foregroundStyle(.red).padding().frame(maxHeight: .infinity)
-            } else if commits.isEmpty {
+            } else if isCombined, !combined.isEmpty {
+                List(selection: $selection) {
+                    ForEach(combined) { entry in
+                        HistoryRow(commit: entry.commit, row: nil, previous: nil,
+                                   isUnpushed: combinedMarks[entry.repository]?.unpushed.contains(entry.commit.hash) == true,
+                                   repositoryName: session.repositoryName(entry.repository))
+                            .tag(entry.id)
+                            .contextMenu {
+                                CommitMenuItems(commit: entry.commit, repository: entry.repository,
+                                                marks: combinedMarks[entry.repository] ?? HistoryMarks(), session: session)
+                            }
+                    }
+                    Button(isLoading ? "Loading…" : "Load older commits") {
+                        combinedDepth += 40
+                        Task { await load(reset: true) }
+                    }
+                    .buttonStyle(.link)
+                    .disabled(isLoading)
+                    .frame(maxWidth: .infinity)
+                }
+                .listStyle(.inset)
+                .environment(\.defaultMinListRowHeight, 40)
+            } else if commits.isEmpty || isCombined {
                 VStack(spacing: 10) {
                     if isLoading {
                         ProgressView()
@@ -260,7 +296,7 @@ struct HistoryWorkspace: View {
     // MARK: Filters
 
     private var filterBar: some View {
-        HStack(spacing: 4) {
+        FlowLayout(spacing: 4, lineSpacing: 4) {
             Menu {
                 Button("Current branch") { setFilter { $0.revisions = .head } }
                 Button("All branches and tags") { setFilter { $0.revisions = .all } }
@@ -281,7 +317,7 @@ struct HistoryWorkspace: View {
                     }
                 }
             } label: {
-                filterLabel("Branch", revisionsTitle, isActive: filter.revisions != .head)
+                filterLabel("Branch", "arrow.triangle.branch", revisionsTitle, isActive: filter.revisions != .head)
             }
             Menu {
                 Button("Anyone") { setFilter { $0.author = nil } }
@@ -292,25 +328,24 @@ struct HistoryWorkspace: View {
                     ForEach(authors, id: \.self) { author in Button(author) { setFilter { $0.author = author } } }
                 }
             } label: {
-                filterLabel("Author", filter.author ?? "Anyone", isActive: filter.author != nil)
+                filterLabel("Author", "person", filter.author ?? "Anyone", isActive: filter.author != nil)
             }
             Menu {
                 ForEach(HistoryFilter.Since.allCases) { since in Button(since.title) { setFilter { $0.since = since } } }
             } label: {
-                filterLabel("Date", filter.since.title, isActive: filter.since != .any)
+                filterLabel("Date", "calendar", filter.since.title, isActive: filter.since != .any)
             }
             Menu {
                 Button("All files") { setFilter { $0.paths = [] } }
                 Button("Choose File or Folder…") { choosePath() }
             } label: {
-                filterLabel("Path", filter.paths.first.map { ($0 as NSString).lastPathComponent } ?? "All files", isActive: !filter.paths.isEmpty)
+                filterLabel("Path", "doc", filter.paths.first.map { ($0 as NSString).lastPathComponent } ?? "All files", isActive: !filter.paths.isEmpty)
             }
             .help(filter.paths.first ?? "Only commits that changed a file or folder")
-            Spacer(minLength: 0)
             if filter.hasFilters || filter.revisions != .head || !search.isEmpty {
                 Button("Clear") { clearFilters() }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(.subheadline)
             }
         }
         .menuStyle(.button)
@@ -319,16 +354,26 @@ struct HistoryWorkspace: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func filterLabel(_ title: String, _ value: String, isActive: Bool) -> some View {
-        HStack(spacing: 2) {
-            Text("\(title):").foregroundStyle(.secondary)
-            Text(value).foregroundStyle(isActive ? Color.accentColor : .primary).lineLimit(1).truncationMode(.middle)
+    /// A filter chip: an icon for what it filters (named in the tooltip), the value, and a chevron. Never wraps; a long
+    /// value (a branch name) is shortened in the middle.
+    private func filterLabel(_ title: String, _ symbol: String, _ value: String, isActive: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).foregroundStyle(isActive ? Color.accentColor : .secondary)
+            Text(value)
+                .foregroundStyle(isActive ? Color.accentColor : .primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: 150, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
             Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
         }
-        .font(.caption)
-        .padding(.horizontal, 6)
+        .font(.subheadline)
+        .padding(.horizontal, 7)
         .padding(.vertical, 3)
         .background(Capsule().fill(isActive ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.05)))
+        .fixedSize()
+        .help(title)
+        .accessibilityLabel("\(title): \(value)")
     }
 
     private var revisionsTitle: String {
@@ -373,12 +418,15 @@ struct HistoryWorkspace: View {
 
     @ViewBuilder
     private var detail: some View {
-        if let id = selection, let commit = commits.first(where: { $0.id == id }) {
+        if isCombined, let id = selection, let entry = combined.first(where: { $0.id == id }) {
+            CommitDetailView(session: session, repository: entry.repository, commit: entry.commit)
+                .id(entry.id)
+        } else if let id = selection, let commit = commits.first(where: { $0.id == id }) {
             CommitDetailView(session: session, repository: repository, commit: commit)
                 .id(commit.id)
         } else {
             ContentUnavailableView("Select a commit", systemImage: "clock.arrow.circlepath",
-                                   description: Text("Its message, the submodule commits it changed and its changes appear here. Right-click a commit for cherry-pick, revert, reset, new branch or tag…"))
+                                   description: Text("Right-click a commit for its actions."))
         }
     }
 
@@ -386,6 +434,10 @@ struct HistoryWorkspace: View {
 
     private func load(reset: Bool) async {
         guard let runner = session.appModelRunner, !isLoading || reset else { return }
+        if isCombined {
+            await loadCombined(runner: runner)
+            return
+        }
         isLoading = true
         defer { isLoading = false }
         let skip = reset ? 0 : commits.count
@@ -415,6 +467,43 @@ struct HistoryWorkspace: View {
         }
     }
 
+    /// Every initialized repository's newest commits (read-only, a few repositories at a time), merged newest first.
+    private func loadCombined(runner: GitRunner) async {
+        isLoading = true
+        defer { isLoading = false }
+        let paths = session.graph?.depthFirst.filter(\.isInitialized).map(\.path) ?? [""]
+        var adjusted = query
+        if case .ref = adjusted.revisions { adjusted.revisions = .head }  // a branch name belongs to one repository
+        let combinedQuery = adjusted
+        let depth = combinedDepth
+        let root = session.root
+        let contexts = paths.map { path in
+            (path, ActionContext(.background("Load history of \(session.repositoryName(path))"), recorder: session.log))
+        }
+        let results = await withTaskGroup(of: (String, [HistoryCommit], HistoryMarks).self) { group in
+            var collected: [(String, [HistoryCommit], HistoryMarks)] = []
+            var started = 0
+            for (path, context) in contexts {
+                if started >= 8, let next = await group.next() { collected.append(next) }
+                started += 1
+                group.addTask {
+                    let page = (try? await HistoryLoader.load(repository: path, root: root, runner: runner, query: combinedQuery,
+                                                              limit: depth, action: context).get()) ?? []
+                    let marks = await HistoryLoader.marks(repository: path, root: root, runner: runner, depth: 400, action: context)
+                    return (path, page, marks)
+                }
+            }
+            for await result in group { collected.append(result) }
+            return collected
+        }
+        guard !Task.isCancelled else { return }
+        combined = results.flatMap { path, commits, _ in commits.map { HistoryEntry(repository: path, commit: $0) } }
+            .sorted { $0.commit.date > $1.commit.date }
+        combinedMarks = Dictionary(uniqueKeysWithValues: results.map { ($0.0, $0.2) })
+        error = nil
+        if let selected = selection, !combined.contains(where: { $0.id == selected }) { selection = nil }
+    }
+
     private func loadRefs() async {
         guard let runner = session.appModelRunner else { return }
         let context = ActionContext(.background("Load branches and tags of \(session.repositoryName(repository))"), recorder: session.log)
@@ -428,11 +517,20 @@ struct HistoryWorkspace: View {
 
 // MARK: - Row
 
+/// A commit in the combined timeline, with the repository it belongs to.
+struct HistoryEntry: Identifiable, Hashable {
+    var repository: String
+    var commit: HistoryCommit
+    var id: String { repository + "|" + commit.hash }
+}
+
 private struct HistoryRow: View {
     let commit: HistoryCommit
     let row: GraphRow?
     let previous: GraphRow?
     var isUnpushed = false
+    /// Shown in the combined timeline.
+    var repositoryName: String? = nil
 
     var body: some View {
         HStack(spacing: 8) {
@@ -442,6 +540,13 @@ private struct HistoryRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
+                    if let repositoryName {
+                        Text(repositoryName)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.teal)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Capsule().fill(Color.teal.opacity(0.14)))
+                    }
                     ForEach(commit.refs, id: \.self) { ref in RefChip(ref: ref) }
                     Text(commit.subject).lineLimit(1)
                 }
@@ -454,9 +559,9 @@ private struct HistoryRow: View {
                             .help("Not pushed yet: only on this Mac")
                             .accessibilityLabel("Not pushed")
                     }
-                    Text(commit.shortHash).font(.caption.monospaced())
+                    Text(commit.shortHash).font(.subheadline.monospaced())
                 }
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
             }
         }
@@ -545,6 +650,7 @@ struct CommitDetailView: View {
     let session: ProjectSession
     let repository: String
     let commit: HistoryCommit
+    @AppStorage("diffSideBySide") private var sideBySide = false
     @State private var details: CommitDetails?
     @State private var error: String?
     @State private var selectedFile: Int?
@@ -634,7 +740,7 @@ struct CommitDetailView: View {
                 }
             }
             ForEach(bump.added.prefix(5)) { commit in
-                Text("· \(commit.subject)").font(.caption).foregroundStyle(.secondary).padding(.leading, 22)
+                Text("· \(commit.subject)").font(.subheadline).foregroundStyle(.secondary).padding(.leading, 22)
             }
         }
         .font(.callout)
@@ -653,10 +759,10 @@ struct CommitDetailView: View {
                         .help(file.newPath ?? file.oldPath ?? "")
                     Spacer()
                     if file.isBinary {
-                        Text("binary").font(.caption).foregroundStyle(.secondary)
+                        Text("binary").font(.subheadline).foregroundStyle(.secondary)
                     } else {
-                        Text("+\(file.additions)").font(.caption.monospacedDigit()).foregroundStyle(.green)
-                        Text("−\(file.deletions)").font(.caption.monospacedDigit()).foregroundStyle(.red)
+                        Text("+\(file.additions)").font(.subheadline.monospacedDigit()).foregroundStyle(.green)
+                        Text("−\(file.deletions)").font(.subheadline.monospacedDigit()).foregroundStyle(.red)
                     }
                 }
                 .tag(index)
@@ -669,7 +775,8 @@ struct CommitDetailView: View {
     private func fileDiff(_ details: CommitDetails) -> some View {
         if let index = selectedFile, index < details.files.count {
             let file = details.files[index]
-            DiffTableView(rows: Self.rows(file), documentID: "\(commit.hash)/\(index)") { _, _ in }
+            DiffTableView(rows: Self.rows(file), documentID: "\(commit.hash)/\(index)", fileName: file.newPath ?? file.oldPath,
+                          sideBySide: sideBySide) { _, _ in }
         } else {
             Text(details.files.isEmpty ? "No file changes (only submodule commits)." : "Select a file")
                 .foregroundStyle(.secondary)

@@ -3,6 +3,23 @@ import GitFuseCore
 import SwiftUI
 
 /// The commit box under the changes list: one message, one button (opens the plan; nothing runs yet).
+/// A commit message split into its summary line and description, as other git clients show it.
+struct CommitMessageParts {
+    var subject: String
+    var body: String
+
+    init(_ message: String) {
+        let parts = message.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        subject = parts.first.map(String.init) ?? ""
+        body = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .newlines) : ""
+    }
+
+    static func join(_ subject: String, _ body: String) -> String {
+        let summary = subject.replacingOccurrences(of: "\n", with: " ")
+        return body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? summary : summary + "\n\n" + body
+    }
+}
+
 struct CommitBox: View {
     @Bindable var session: ProjectSession
     @FocusState private var isFocused: Bool
@@ -33,20 +50,48 @@ struct CommitBox: View {
                 .help(session.isPrefilling ? "Stop asking Gemini"
                       : "Ask Gemini to write a message from what will be committed (you can edit it, undo it, and see exactly what was sent)")
             }
-            TextField("Login: token refresh + retry on 401", text: $session.commitMessage, axis: .vertical)
-                .lineLimit(1...4)
-                .textFieldStyle(.roundedBorder)
-                .focused($isFocused)
-            Button {
-                session.beginCommit()
-            } label: {
-                Text(buttonTitle(repositories))
-                    .frame(maxWidth: .infinity)
+            // Subject and description, like other git clients; the commit message is "subject\n\nbody".
+            HStack(spacing: 6) {
+                TextField("Summary (required)", text: subject)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isFocused)
+                Text("\(subject.wrappedValue.count)/72")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(subject.wrappedValue.count > 72 ? Color.orange : .secondary)
+                    .help("Keep the first line under 72 characters: it's what git log and GitHub show")
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .keyboardShortcut(.return, modifiers: .command)
-            .disabled(repositories.isEmpty || session.commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            TextField("Description (optional)", text: details, axis: .vertical)
+                .lineLimit(2...6)
+                .textFieldStyle(.roundedBorder)
+                .font(.callout)
+            Toggle("Amend last commit", isOn: Binding(get: { session.amendLastCommit }, set: { session.setAmend($0) }))
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .help("Change the last commit instead of making a new one (only for a commit that isn't pushed)")
+            HStack(spacing: 8) {
+                Button {
+                    if session.amendLastCommit { session.beginAmend() } else { session.beginCommit() }
+                } label: {
+                    Text(session.amendLastCommit ? "Amend \(session.amendRepositoryName)…" : buttonTitle(repositories))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!canCommit(repositories))
+                if !session.amendLastCommit {
+                    Button {
+                        session.beginCommit(thenPush: true)
+                    } label: {
+                        Image(systemName: "arrow.up.to.line")
+                    }
+                    .controlSize(.large)
+                    .disabled(!canCommit(repositories))
+                    .help("Commit, then open Push (the checks and the review come first) ⇧⌘↩")
+                    .keyboardShortcut(.return, modifiers: [.command, .shift])
+                    .accessibilityLabel("Commit and Push")
+                }
+            }
             footnote(repositories)
         }
         .padding(12)
@@ -83,9 +128,25 @@ struct CommitBox: View {
                 Text(hint(repositories))
             }
         }
-        .font(.caption)
+        .font(.subheadline)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity)
+    }
+
+    /// The message as subject (first line) and description (after the blank line).
+    private var subject: Binding<String> {
+        Binding(get: { CommitMessageParts(session.commitMessage).subject },
+                set: { session.commitMessage = CommitMessageParts.join($0, CommitMessageParts(session.commitMessage).body) })
+    }
+
+    private var details: Binding<String> {
+        Binding(get: { CommitMessageParts(session.commitMessage).body },
+                set: { session.commitMessage = CommitMessageParts.join(CommitMessageParts(session.commitMessage).subject, $0) })
+    }
+
+    private func canCommit(_ repositories: [String]) -> Bool {
+        let hasMessage = !CommitMessageParts(session.commitMessage).subject.trimmingCharacters(in: .whitespaces).isEmpty
+        return hasMessage && (session.amendLastCommit || !repositories.isEmpty)
     }
 
     private func buttonTitle(_ repositories: [String]) -> String {
@@ -97,9 +158,10 @@ struct CommitBox: View {
     }
 
     private func hint(_ repositories: [String]) -> String {
+        if session.amendLastCommit { return "Replaces the last commit in \(session.amendRepositoryName). ⌘↩" }
         if repositories.isEmpty { return "Check the changes you want to commit." }
-        if session.commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write what you changed first." }
-        return "Shows the plan first. Nothing runs yet. ⌘↩"
+        if CommitMessageParts(session.commitMessage).subject.trimmingCharacters(in: .whitespaces).isEmpty { return "Write a summary first." }
+        return "Shows the plan first. ⌘↩ commit · ⇧⌘↩ commit and push"
     }
 }
 
@@ -145,7 +207,7 @@ struct CommitPlanSheet: View {
                 }
                 Spacer()
                 Text(badge)
-                    .font(.caption.weight(.medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -329,7 +391,7 @@ struct ProgressSegments: View {
                 legend("Failed", "xmark", .red)
                 legend("Not run", "minus", .secondary)
             }
-            .font(.caption)
+            .font(.subheadline)
         }
     }
 
@@ -387,7 +449,7 @@ private struct PreflightSection: View {
     private func count(_ value: Int, _ text: String, _ tint: Color) -> some View {
         if value > 0 {
             Text("\(value) \(text)")
-                .font(.caption.weight(.medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(tint)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -441,7 +503,7 @@ private struct PreflightSection: View {
                     }
                     .disabled((branchNames[repository] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
                     ForEach(branches, id: \.self) { branch in
-                        Button("Switch to \(branch)") { flow.request.detachedFixes[repository] = .switchTo(branch) }
+                        Button("Checkout \(branch)") { flow.request.detachedFixes[repository] = .switchTo(branch) }
                             .help("\(branch) already points at this commit, so nothing on disk changes")
                     }
                 }
@@ -486,7 +548,7 @@ private struct StepsSection: View {
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
                 if flow.phase == .review {
-                    Text("Hover a dotted word for what it does").font(.caption).foregroundStyle(.secondary)
+                    Text("Hover a dotted word for what it does").font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             ForEach(Array(plan.stages.enumerated()), id: \.element.id) { index, stage in
@@ -504,7 +566,7 @@ private struct StepsSection: View {
         let left = draft.candidates.filter { flow.request.excluded.contains($0) }
         if flow.phase == .review, !left.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Left out").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Left out").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(left, id: \.self) { path in
                     HStack {
                         Text(path.isEmpty ? session.name : path).foregroundStyle(.secondary)
@@ -550,15 +612,15 @@ private struct StageCard: View {
         HStack(spacing: 8) {
             Text(info.name).fontWeight(.semibold)
             if let branch = info.branch {
-                Text(branch).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text(branch).font(.subheadline.monospaced()).foregroundStyle(.secondary)
             } else if let fix = info.detachedFix {
                 let target = switch fix { case .createBranch(let name), .switchTo(let name): name }
-                Text("detached → \(target)").font(.caption.monospaced()).foregroundStyle(.orange)
+                Text("detached → \(target)").font(.subheadline.monospaced()).foregroundStyle(.orange)
             } else {
-                Text("detached").font(.caption.monospaced()).foregroundStyle(.red)
+                Text("detached").font(.subheadline.monospaced()).foregroundStyle(.red)
             }
             Text(stage.summary)
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
@@ -566,7 +628,7 @@ private struct StageCard: View {
             if !info.hooks.isEmpty {
                 Label(info.hooks.joined(separator: ", "), systemImage: "bolt")
                     .labelStyle(TightLabelStyle())
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .help("These hooks run when this repository commits")
             }
@@ -592,12 +654,12 @@ private struct StageCard: View {
         switch state {
         case .succeeded(let duration) where flow.phase != .review:
             Text(flow.newHeads[info.repository].map { "Committed \($0) · \(Format.duration(duration))" } ?? Format.duration(duration))
-                .font(.caption.monospaced()).foregroundStyle(.green)
+                .font(.subheadline.monospaced()).foregroundStyle(.green)
         case .failed(_, let exitCode) where flow.phase != .review:
             Text(exitCode.map { "Failed · exit \($0)" } ?? "Failed")
-                .font(.caption.weight(.medium)).foregroundStyle(.red)
+                .font(.subheadline.weight(.medium)).foregroundStyle(.red)
         case .notRun where flow.phase != .review:
-            Text("Not run").font(.caption).foregroundStyle(.secondary)
+            Text("Not run").font(.subheadline).foregroundStyle(.secondary)
         default:
             EmptyView()
         }
@@ -646,7 +708,7 @@ private struct StageCard: View {
             } else if let running = stage.steps.first(where: { flow.states[$0.id] == .running }),
                       let text = flow.output[running.id], !text.isEmpty {
                 Text(text.split(separator: "\n").suffix(4).joined(separator: "\n"))
-                    .font(.caption.monospaced())
+                    .font(.subheadline.monospaced())
                     .foregroundStyle(.secondary)
                     .padding(.leading, 4)
             }
@@ -715,7 +777,7 @@ struct PlanCommandLine: View {
             }
             Spacer(minLength: 0)
             if case .succeeded(let duration)? = flow.states[step.id], !flow.isReviewing {
-                Text(Format.duration(duration)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text(Format.duration(duration)).font(.subheadline.monospaced()).foregroundStyle(.secondary)
             }
         }
     }
@@ -754,7 +816,7 @@ struct FailureOutput: View {
         }()
         VStack(alignment: .leading, spacing: 6) {
             Text(text.isEmpty ? fallback : text)
-                .font(.caption.monospaced())
+                .font(.subheadline.monospaced())
                 .foregroundStyle(.red)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -762,7 +824,7 @@ struct FailureOutput: View {
                 Spacer()
                 Button("Copy output") { Pasteboard.copy(text.isEmpty ? fallback : text) }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(.subheadline)
             }
         }
         .padding(10)
@@ -779,10 +841,10 @@ struct StepMarker: View {
         ZStack {
             Circle().fill(fill).frame(width: 24, height: 24)
             switch state {
-            case .succeeded?: Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
-            case .failed?: Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.white)
+            case .succeeded?: Image(systemName: "checkmark").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+            case .failed?: Image(systemName: "xmark").font(.subheadline.weight(.bold)).foregroundStyle(.white)
             case .running?: ProgressView().controlSize(.mini)
-            default: Text("\(number)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            default: Text("\(number)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             }
         }
         .accessibilityLabel("Step \(number)")

@@ -256,7 +256,7 @@ public enum CommitPlanner {
                         kind: .pointerWouldGoBack(submodule: submodule), level: .blocked,
                         title: "\(name(path)) would go back to an older commit of \(submodule)",
                         detail: "Its checkout is \(report.commitsBehind == 1 ? "1 commit" : "\(report.commitsBehind) commits") behind the commit \(name(path)) uses, "
-                            + "so \(name(path))'s commit would drop \(report.commitsBehind == 1 ? "it" : "them"). Sync \(submodule) first, or leave it out."
+                            + "so \(name(path))'s commit would drop \(report.commitsBehind == 1 ? "it" : "them"). Update \(submodule) first, or leave it out."
                     ))
                 } else if report.unknownReasons.contains(.recordedCommitMissing) {
                     items.append(PreflightItem(kind: .pointerUnverified(submodule: submodule), level: .attention,

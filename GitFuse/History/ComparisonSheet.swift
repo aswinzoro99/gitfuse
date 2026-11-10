@@ -12,13 +12,14 @@ struct ComparisonSheet: View {
     @State private var comparison: RefComparison?
     @State private var error: String?
     @State private var selectedFile: Int?
+    @AppStorage("diffSideBySide") private var sideBySide = false
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline).lineLimit(1)
-                    Text(commandSummary).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(commandSummary).font(.subheadline.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 Spacer()
                 Button("Close", action: close).keyboardShortcut(.cancelAction)
@@ -80,12 +81,12 @@ struct ComparisonSheet: View {
                         Text(file.newPath ?? file.oldPath ?? "").lineLimit(1).truncationMode(.head)
                         Spacer()
                         if file.isGitlink {
-                            Text("submodule").font(.caption).foregroundStyle(.secondary)
+                            Text("submodule").font(.subheadline).foregroundStyle(.secondary)
                         } else if file.isBinary {
-                            Text("binary").font(.caption).foregroundStyle(.secondary)
+                            Text("binary").font(.subheadline).foregroundStyle(.secondary)
                         } else {
-                            Text("+\(file.additions)").font(.caption.monospacedDigit()).foregroundStyle(.green)
-                            Text("−\(file.deletions)").font(.caption.monospacedDigit()).foregroundStyle(.red)
+                            Text("+\(file.additions)").font(.subheadline.monospacedDigit()).foregroundStyle(.green)
+                            Text("−\(file.deletions)").font(.subheadline.monospacedDigit()).foregroundStyle(.red)
                         }
                     }
                     .tag(index)
@@ -113,7 +114,7 @@ struct ComparisonSheet: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(commit.subject).lineLimit(1)
                     Text("\(commit.shortHash) · \(commit.author) · \(commit.date.formatted(.relative(presentation: .named)))")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .contextMenu { Button("Copy Hash") { Pasteboard.copy(commit.hash) } }
                 .selectionDisabled()
@@ -124,7 +125,8 @@ struct ComparisonSheet: View {
     @ViewBuilder
     private func diff(_ comparison: RefComparison) -> some View {
         if let index = selectedFile, index < comparison.files.count {
-            DiffTableView(rows: CommitDetailView.rows(comparison.files[index]), documentID: "compare/\(index)") { _, _ in }
+            DiffTableView(rows: CommitDetailView.rows(comparison.files[index]), documentID: "compare/\(index)",
+                          fileName: comparison.files[index].newPath ?? comparison.files[index].oldPath, sideBySide: sideBySide) { _, _ in }
         } else {
             Text(comparison.files.isEmpty ? "The files are the same." : "Select a file")
                 .foregroundStyle(.secondary)

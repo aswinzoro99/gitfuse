@@ -163,6 +163,22 @@ extension ProjectSession {
         }
     }
 
+    /// Stages (or unstages) selected lines: one patch per hunk, applied with `git apply --cached --recount`.
+    func applyLines(_ patches: [Data], file: FileChange, in repository: String, stage: Bool) {
+        guard let runner = appModelRunner else { return }
+        let stager = Stager(runner: runner, root: root, patchDirectory: paths.patchDirectory)
+        let action = ActionContext(ActionInfo(title: "\(stage ? "Stage" : "Unstage") selected lines of \(file.fileName)"), recorder: log)
+        enqueueIndexWrite { [self] in
+            for patch in patches {
+                if case .failure(let error) = await stager.apply(patch: patch, in: repository, reverse: !stage, action: action) {
+                    await Alerts.showGitError(title: "Couldn't \(stage ? "stage" : "unstage") the selected lines", error: error)
+                    break
+                }
+            }
+            await refresh(repositories: [repository])
+        }
+    }
+
     /// The plan that discards these rows (files only; pointer rows can't be discarded here).
     func discardPlan(for rows: [ChangeRow]) -> (plan: Plan, items: [Discarder.Item])? {
         let items = rows.compactMap { row in row.file.map { Discarder.Item(repository: row.id.repository, change: $0) } }

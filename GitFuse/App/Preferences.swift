@@ -22,6 +22,8 @@ enum PreferenceKey {
     static let settingsTab = "settingsTab"
     /// Push shows the outgoing commits and diffs as a final confirmation before it pushes.
     static let reviewBeforePush = "reviewBeforePush"
+    /// Simple local actions (checkout, new branch, rename, track, tag) open a plan card instead of running directly.
+    static let planCardsForSimpleActions = "planCardsForSimpleActions"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [

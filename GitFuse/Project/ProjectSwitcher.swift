@@ -63,7 +63,7 @@ private struct ProjectSwitcherPopover: View {
         let entries = entries()
         VStack(alignment: .leading, spacing: 2) {
             Text("Projects · each opens in its own tab")
-                .font(.caption.weight(.medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
@@ -142,7 +142,7 @@ private struct ProjectSwitcherPopover: View {
                     .joined(separator: ", "))
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.name).fontWeight(.semibold)
-                Text(entry.subtitle).font(.caption).opacity(0.8)
+                Text(entry.subtitle).font(.subheadline).opacity(0.8)
             }
             Spacer()
             if let shortcut = entry.shortcut {

@@ -193,7 +193,7 @@ private struct SectionHeader: View {
         HStack(spacing: 6) {
             Button(action: toggleCollapsed) {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .rotationEffect(.degrees(isCollapsed ? 0 : 90))
                     .frame(width: 12)
                     .contentShape(Rectangle())
@@ -215,7 +215,7 @@ private struct SectionHeader: View {
                     DetachedChip(commit: status.headCommit).fixedSize()
                 } else if let branch = status.branch {
                     Text(branch)
-                        .font(.caption.monospaced())
+                        .font(.subheadline.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -223,7 +223,7 @@ private struct SectionHeader: View {
             }
             Spacer(minLength: 4)
             Text(counts)
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize()
         }
@@ -295,16 +295,16 @@ private struct ChangeRowView: View {
     @ViewBuilder
     private func lineCount(_ change: FileChange) -> some View {
         if change.isUntracked {
-            Text("new").font(.caption).foregroundStyle(.green)
+            Text("new").font(.subheadline).foregroundStyle(.green)
         } else if let counts = session.status?.lineCounts[row.id.repository]?[change.path] {
             if let additions = counts.additions, let deletions = counts.deletions {
                 HStack(spacing: 4) {
                     if additions > 0 { Text("+\(additions)").foregroundStyle(.green) }
                     if deletions > 0 { Text("−\(deletions)").foregroundStyle(.red) }
                 }
-                .font(.caption.monospacedDigit())
+                .font(.subheadline.monospacedDigit())
             } else {
-                Text("binary").font(.caption).foregroundStyle(.secondary)
+                Text("binary").font(.subheadline).foregroundStyle(.secondary)
             }
         }
     }
@@ -312,7 +312,7 @@ private struct ChangeRowView: View {
     private func pointerContent(submodule: String, report: PointerReport) -> some View {
         HStack(spacing: 7) {
             Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                .font(.caption.weight(.semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.blue)
                 .frame(width: 18)
                 .help("Submodule: which of its commits the parent uses")
@@ -328,7 +328,7 @@ private struct ChangeRowView: View {
                 }
                 if let subject = (report.aheadCommits.first ?? report.behindCommits.first)?.subject {
                     Text(subject)
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -336,7 +336,7 @@ private struct ChangeRowView: View {
             Spacer(minLength: 4)
             PointerHealthLabel(health: report.health,
                                explanation: session.status?.explanation(for: submodule, rootName: session.name)?.text)
-                .font(.caption)
+                .font(.subheadline)
                 .fixedSize()
         }
     }

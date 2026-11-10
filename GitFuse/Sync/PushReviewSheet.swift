@@ -11,6 +11,9 @@ struct PushReviewSheet: View {
     let close: () -> Void
     @State private var repos: [PushReview.Repo]?
     @State private var selection: FileID?
+    /// The same switch as Settings › Safety: off = Push pushes straight from the checks (Review Changes… stays there).
+    @AppStorage(PreferenceKey.reviewBeforePush) private var reviewBeforePush = true
+    @AppStorage("diffSideBySide") private var sideBySide = false
 
     private struct FileID: Hashable {
         var repository: String
@@ -71,12 +74,12 @@ struct PushReviewSheet: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(commit.subject).lineLimit(2)
                                 Text("\(commit.shortHash) · \(commit.author) · \(commit.date.formatted(.relative(presentation: .named)))")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.subheadline).foregroundStyle(.secondary)
                             }
                             .selectionDisabled()
                         }
                         if repo.hasMoreCommits {
-                            Text("…and more (showing the newest \(PushReview.commitLimit))").font(.caption).foregroundStyle(.secondary)
+                            Text("…and more (showing the newest \(PushReview.commitLimit))").font(.subheadline).foregroundStyle(.secondary)
                                 .selectionDisabled()
                         }
                     }
@@ -94,13 +97,13 @@ struct PushReviewSheet: View {
                         HStack(spacing: 6) {
                             Text("→ \(repo.outgoing.destination)")
                             if repo.outgoing.isNewBranch {
-                                Text("new branch").font(.caption.weight(.medium)).foregroundStyle(.blue)
+                                Text("new branch").font(.subheadline.weight(.medium)).foregroundStyle(.blue)
                                     .padding(.horizontal, 5).padding(.vertical, 1)
                                     .background(Capsule().fill(Color.blue.opacity(0.12)))
                             }
                             Text("· \(repo.files.count) file\(repo.files.count == 1 ? "" : "s")")
                         }
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(.secondary)
                     }
                     .textCase(nil)
                     .padding(.top, 6)
@@ -116,12 +119,12 @@ struct PushReviewSheet: View {
             Text(file.newPath ?? file.oldPath ?? "").lineLimit(1).truncationMode(.head)
             Spacer()
             if file.isGitlink {
-                Text("submodule").font(.caption).foregroundStyle(.secondary)
+                Text("submodule").font(.subheadline).foregroundStyle(.secondary)
             } else if file.isBinary {
-                Text("binary").font(.caption).foregroundStyle(.secondary)
+                Text("binary").font(.subheadline).foregroundStyle(.secondary)
             } else {
-                Text("+\(file.additions)").font(.caption.monospacedDigit()).foregroundStyle(.green)
-                Text("−\(file.deletions)").font(.caption.monospacedDigit()).foregroundStyle(.red)
+                Text("+\(file.additions)").font(.subheadline.monospacedDigit()).foregroundStyle(.green)
+                Text("−\(file.deletions)").font(.subheadline.monospacedDigit()).foregroundStyle(.red)
             }
         }
     }
@@ -136,7 +139,8 @@ struct PushReviewSheet: View {
                     .lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                 Divider()
-                DiffTableView(rows: CommitDetailView.rows(file), documentID: "push/\(repo.id)/\(selection.index)") { _, _ in }
+                DiffTableView(rows: CommitDetailView.rows(file), documentID: "push/\(repo.id)/\(selection.index)",
+                              fileName: file.newPath ?? file.oldPath, sideBySide: sideBySide) { _, _ in }
             }
         } else {
             Text("Select a file to see what changes on the remote.")
@@ -149,7 +153,11 @@ struct PushReviewSheet: View {
         let draft = flow.draft
         let count = draft?.plan.stages.count ?? 0
         return HStack(spacing: 10) {
-            Text("Never force-pushes. Back returns to the checks.").font(.callout).foregroundStyle(.secondary)
+            Toggle("Show this review before every push", isOn: $reviewBeforePush)
+                .toggleStyle(.checkbox)
+                .help(reviewBeforePush ? "Uncheck to push straight from the checks next time (Review Changes… stays available there). Also in Settings › Safety."
+                      : "Next time, Push won't open this review first. Check to bring it back (also in Settings › Safety).")
+            Text("Never force-pushes.").font(.callout).foregroundStyle(.secondary)
             Spacer()
             Button("Back", action: close).keyboardShortcut(.cancelAction)
             Button(draft?.hasWarnings == true ? "Push Anyway" : "Push \(count == 1 ? "1 repo" : "\(count) repos")", action: push)

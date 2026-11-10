@@ -146,7 +146,7 @@ enum SubmoduleMove {
         if let branch {
             if let local = await reader.localBranch(submodule, branch) {
                 if local == target {
-                    return stage("Switch to \(branch)", [step(["switch", branch], "\(branch) is at \(short), the commit \(parentName) uses: switch \(submodule) to it.")])
+                    return stage("Checkout \(branch)", [step(["switch", branch], "\(branch) is at \(short), the commit \(parentName) uses: checkout \(branch) in \(submodule).")])
                 }
                 if await reader.isAncestor(submodule, local, target) == true {
                     var steps: [PlanStep] = []
@@ -172,7 +172,7 @@ enum SubmoduleMove {
             }
         }
         if let existing = await reader.branches(submodule, at: target).first {
-            return stage("Switch to \(existing)", [step(["switch", existing], "\(existing) is at \(short), the commit \(parentName) uses: switch \(submodule) to it.")])
+            return stage("Checkout \(existing)", [step(["switch", existing], "\(existing) is at \(short), the commit \(parentName) uses: checkout \(existing) in \(submodule).")])
         }
         let wasOn = current.map { " It was on \($0); that branch keeps its commits." } ?? ""
         return stage("\(short), without a branch", [
@@ -213,8 +213,8 @@ public enum SubmoduleSyncPlanner {
             }
             for node in candidates where !node.isInitialized {
                 checks.append(SyncCheck(kind: .notInitialized(repository: node.path), level: .warning,
-                                        title: "\(node.path) isn't set up yet",
-                                        detail: "Set it up first (Project › Set Up Submodules…), then sync."))
+                                        title: "\(node.path) isn't initialized yet",
+                                        detail: "Initialize it first (Project › Initialize Submodules…), then update it."))
             }
             // Each parent's .gitmodules branches, read once, at the commit the parent will be at.
             for parent in Set(candidates.compactMap(\.parentPath)) where followByParent[parent] == nil {
@@ -266,7 +266,7 @@ public enum SubmoduleSyncPlanner {
                                     detail: "Each one is at the commit its parent uses."))
         }
         if !stages.isEmpty, let afterUpdate { stages.append(afterUpdateStage(afterUpdate, rootName: rootName)) }
-        let title = scope.map { "Sync \($0)" } ?? "Sync submodules"
+        let title = scope.map { "Update \($0)" } ?? "Update submodules"
         return SyncDraft(plan: Plan(title: title, projectRoot: graph.root, stages: stages), checks: checks)
     }
 

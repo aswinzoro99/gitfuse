@@ -18,8 +18,8 @@ struct MenuBarInsight: Identifiable {
             case .commit: "Commit…"
             case .push: "Push…"
             case .pull: "Pull…"
-            case .sync: "Sync…"
-            case .setUp: "Set Up…"
+            case .sync: "Update…"
+            case .setUp: "Initialize…"
             }
         }
 
@@ -67,7 +67,7 @@ struct MenuBarInsight: Identifiable {
         }
         for (path, report) in pointers.sorted(by: { $0.key < $1.key }) where report.movesBackwards == true {
             items.append(MenuBarInsight(id: "backwards|\(path)", level: .blocked, text: "\(parent(path)) would move \(path) back to an older commit",
-                                        detail: "Pushing would undo teammates' newer \(path) commit. Sync \(path) first.", action: .sync(path)))
+                                        detail: "Pushing would undo teammates' newer \(path) commit. Update \(path) first.", action: .sync(path)))
         }
         for (path, report) in pointers.sorted(by: { $0.key < $1.key }) where report.recordedOnRemote == false {
             items.append(MenuBarInsight(id: "unpushedPointer|\(path)", level: .blocked,
@@ -76,7 +76,7 @@ struct MenuBarInsight: Identifiable {
         }
         for (path, status) in statuses.sorted(by: { $0.key < $1.key }) where status.isDetached {
             items.append(MenuBarInsight(id: "detached|\(path)", level: .blocked, text: "\(name(path)) is on a detached HEAD",
-                                        detail: "It's on a commit, not a branch: commits made there belong to no branch. Sync puts it on its branch.",
+                                        detail: "It's on a commit, not a branch: commits made there belong to no branch. Update Submodules puts it on its branch.",
                                         action: .sync(path)))
         }
         let toPush = statuses.values.compactMap(\.ahead).reduce(0, +)
@@ -93,7 +93,7 @@ struct MenuBarInsight: Identifiable {
         }
         for (path, report) in pointers.sorted(by: { $0.key < $1.key }) where report.commitsBehind > 0 {
             items.append(MenuBarInsight(id: "stale|\(path)", level: .attention, text: "\(path) is older than what \(parent(path)) uses",
-                                        detail: "Usually after pulling \(parent(path)). Sync moves \(path) to the commit it should be at.", action: .sync(path)))
+                                        detail: "Usually after pulling \(parent(path)). Update Submodules moves \(path) to the commit it should be at.", action: .sync(path)))
         }
         let toPull = statuses.values.compactMap(\.behind).reduce(0, +)
         if toPull > 0 {
@@ -111,8 +111,8 @@ struct MenuBarInsight: Identifiable {
         }
         let uninitialized = snapshot.graph.submodules.filter { !$0.isInitialized }.count
         if uninitialized > 0 {
-            items.append(MenuBarInsight(id: "setup", level: .attention, text: "\(count(uninitialized, "submodule isn't", "submodules aren't")) set up",
-                                        detail: "Their folders are empty. Set Up downloads them.", action: .setUp))
+            items.append(MenuBarInsight(id: "setup", level: .attention, text: "\(count(uninitialized, "submodule isn't", "submodules aren't")) initialized",
+                                        detail: "Their folders are empty. Initialize downloads them.", action: .setUp))
         }
         return items
     }
@@ -131,7 +131,7 @@ struct MenuBarInsightList: View {
             } else {
                 ForEach(items.prefix(3)) { item in row(item) }
                 if items.count > 3 {
-                    Text("+\(items.count - 3) more in GitFuse").font(.caption).foregroundStyle(.secondary)
+                    Text("+\(items.count - 3) more in GitFuse").font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
@@ -142,7 +142,7 @@ struct MenuBarInsightList: View {
             Image(systemName: item.level.symbol).foregroundStyle(item.level.color).font(.callout)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.text).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                Text(item.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(item.detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             Button(item.action.title) {
@@ -161,7 +161,7 @@ struct MenuBarInsightList: View {
                 Text("Everything is committed and pushed").font(.callout.weight(.medium))
                 Text(fetched.map { "As of the fetch at \(Format.clock($0)). New commits on the remote show up after the next fetch." }
                      ?? "Not fetched yet, so new commits on the remote aren't counted. Fetch all checks.")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(fetched == nil ? Color.orange : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -190,7 +190,7 @@ struct MenuBarHelp: View {
                 legend(.attention, "Needs you")
             }
             Text("Numbers: changed files · ↑ commits to push · ↓ commits to pull (from the last fetch).")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(width: 340)
@@ -201,7 +201,7 @@ struct MenuBarHelp: View {
             Image(systemName: symbol).foregroundStyle(Color.accentColor).frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.callout.weight(.semibold))
-                Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

@@ -35,15 +35,15 @@ struct ProjectSettingsSheet: View {
                         Toggle(isOn: included(node.path)) {
                             HStack {
                                 Text(node.path).font(.callout.monospaced())
-                                if !node.isInitialized { Text("not initialized").font(.caption).foregroundStyle(.secondary) }
+                                if !node.isInitialized { Text("not initialized").font(.subheadline).foregroundStyle(.secondary) }
                             }
                         }
                         .toggleStyle(.checkbox)
                         .disabled(parentLeftOut)
                         .padding(.leading, CGFloat(max(node.depth - 1, 0)) * 16)
                     }
-                    Text("Unchecked submodules are still shown, but GitFuse never fetches, pulls, commits, records or pushes them (and the submodules inside them). A sequence step that names one explicitly still runs there.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Unchecked submodules are shown but left alone: no fetch, pull, commit or push (nested ones too).")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -62,12 +62,12 @@ struct ProjectSettingsSheet: View {
                         ForEach([1, 10, 25, 50], id: \.self) { Text("\($0) MB").tag(Int?.some($0)) }
                     }
                     Text("Files over 100 MB always block a push: most remotes reject them.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(.secondary)
                     TextField("After versions change, run", text: afterUpdateCommand, prompt: Text("Nothing"))
                         .font(.callout.monospaced())
                     Text("The last step of Pull, Sync and Update when repositories moved to other commits, run in \(session.name) "
                          + "with your login shell's PATH (no shell, so no pipes or &&). You can turn it off for one run in its plan. Empty = nothing.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(4)
             } label: {
@@ -101,7 +101,7 @@ struct ProjectSettingsSheet: View {
             }
             HStack {
                 Text("Saved in ~/Library/Application Support/GitFuse/projects/. GitFuse never writes settings into your repo.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done", action: close).keyboardShortcut(.defaultAction)
             }

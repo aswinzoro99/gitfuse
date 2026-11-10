@@ -1203,3 +1203,41 @@ happening in the background."
   · next in 12 min"; a "?" explains what runs in the background (read-only status, download-only fetch, nothing acts
   without a plan card) and the menu bar icon's three states.
 
+## UX review fixes (2026-11-10)
+
+From the honest UX review; the owner said "fix all the what I'd fix items now". Correction: the review said there was
+no conflict editor. There was one (per-conflict Yours / Theirs / Both), so item 1 improved it.
+
+### Built
+1. **Conflicts** (`ConflictEditorView`): VS Code's Accept Current / Accept Incoming / Accept Both, plus Edit (type the
+   merge for a block; `ConflictFile.Choice.custom`), Accept All (current or incoming), and Open in VS Code / Android
+   Studio / Xcode / default app / `git mergetool` typed into the Terminal.
+2. **Diffs** (`DiffTableView`, `DiffSyntax`): syntax colours by extension (keywords, strings, numbers, comments, tags),
+   word-level highlight of the changed part of a replaced line, a Side by Side toggle (remembered, in Changes, History,
+   Compare and the push review), and **Stage / Unstage Selected Lines** (select lines in one column;
+   `FileDiff.patch(for:selecting:reverse:)` + `git apply --cached --recount`).
+3. **Commit box**: Summary (with n/72) and Description, Amend last commit (checks it isn't pushed, loads its message,
+   `git commit --amend -m`), and Commit & Push (⇧⌘↩: commits, then opens Push with its checks and review).
+4. **Less text**: every 10 pt caption is 11 pt now; the longest explanations shortened; the small sheets' "Next: a plan
+   card… nothing runs yet" removed (no longer true for simple actions).
+5. **Quick actions** (`QuickActions.swift`): Checkout, Checkout as, Checkout Revision, New Branch (one repository),
+   Rename, Tracked Branch and New Tag (not pushed) run straight away, like other clients; a toast shows the exact
+   command and Undo (back to the previous branch, rename back, untrack, delete the tag). Clicking is the approval; the
+   one-step plan still runs through PlanRunner and the Command log. Settings › Safety › "Show a plan card for simple
+   actions too" brings the cards back. Everything else keeps its plan card.
+6. **One branch UI**: tabs are Changes / History / Sequences; branches live in History's list and the toolbar popup.
+   The drag-and-drop board moved to Project › Branch Board (⌃⌘3), its tutorial behind "?".
+7. **Standard names**: Checkout (not Switch to), Checkout and Rebase, Checkout Tag or Revision, Update Submodules (was
+   Sync, = `git submodule update`), Update Submodules to Latest Remote (= `--remote`), Initialize Submodules (was Set Up),
+   "new commits" (git status's words, not "not in parent yet").
+8. **Combined History**: with All repos selected in a project with submodules, one timeline of every repository's
+   recent commits, newest first, each with its repository's label; actions and details work per commit's repository;
+   Load older commits.
+9. **Developer ID**: `Scripts/make-release-dmg.sh` signs with Developer ID, notarizes and staples when `TEAM_ID`,
+   `DEVELOPER_ID` and `NOTARY_PROFILE` are set (needs a paid Apple Developer account). Not run.
+
+### Verified
+- 213 core tests (new: selected-line staging and unstaging on a real repo; the custom conflict choice). Xcode scheme green.
+- Test copies: conflict editor on a real merge conflict; unified and side-by-side diff with syntax colours and word
+  highlight; commit box; combined History on the fixtures; a quick Checkout (toast with the command).
+

@@ -64,6 +64,8 @@ public enum BranchAction: Hashable, Sendable {
     case undoCommit(subject: String)
     /// Replace the last commit's message (nothing else changes).
     case editMessage(message: String)
+    /// Replace the last commit with one that also includes what's staged now (the commit box's Amend).
+    case amend(message: String)
     /// Push the current branch only up to `commit` (later commits stay local).
     case pushUpTo(commit: String, remote: String, remoteBranch: String)
     /// Save `commit` as a patch file in `folder`.
@@ -230,7 +232,7 @@ public enum BranchPlanner {
             steps = [step(["merge", "--ff-only", to], "Move the current branch forward to \(to). Nothing is rewritten.", .safe)]
         case .switchAndMerge(let source, let target):
             title = "Merge \(source) into \(target)"
-            steps = [step(["switch", target], "Switch to \(target) (your changes come along if they don't conflict)."),
+            steps = [step(["switch", target], "Checkout \(target) (your changes come along if they don't conflict)."),
                      step(["merge", "--no-edit", source], "Bring \(source) into \(target). Stops on conflicts.")]
         case .push(let branch, let remote, let remoteBranch, let setUpstream):
             title = "Push \(branch)"
@@ -249,7 +251,7 @@ public enum BranchPlanner {
                 ? step(["cherry-pick", "-m", "1", commit], "Copy merge commit \(commit.prefix(7)) onto the current branch: -m 1 takes what it changed compared with its first parent. Stops on conflicts.")
                 : step(["cherry-pick", commit], "Copy commit \(commit.prefix(7)) onto the current branch. Stops on conflicts.")]
         case .switchTo(let branch):
-            title = "Switch to \(branch)"
+            title = "Checkout \(branch)"
             steps = [step(["switch", branch], "Check out \(branch). Your uncommitted changes come along; git refuses if they'd be overwritten.")]
         case .checkoutRemote(let remoteBranch, let localName):
             title = "Check out \(remoteBranch)"
@@ -305,6 +307,11 @@ public enum BranchPlanner {
             title = "Edit message: “\(subject)”"
             steps = [step(["commit", "--amend", "--only", "-m", message],
                           "Replace the last commit with one that has this message. --only leaves out anything you've staged, so only the message changes. The commit gets a new hash.")]
+        case .amend(let message):
+            let subject = message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? message
+            title = "Amend: “\(subject)”"
+            steps = [step(["commit", "--amend", "-m", message],
+                          "Replace the last commit with one that has this message and also includes what's staged now. It gets a new hash.")]
         case .pushUpTo(let commit, let remote, let remoteBranch):
             title = "Push up to \(commit.prefix(7))"
             steps = [step(["push", remote, "\(commit):refs/heads/\(remoteBranch)"],
@@ -329,7 +336,7 @@ public enum BranchPlanner {
             }
         case .checkoutAndRebase(let branch, let onto):
             title = "Rebase \(branch) onto \(onto)"
-            steps = [step(["switch", branch], "Switch to \(branch) (your changes come along if they don't conflict)."),
+            steps = [step(["switch", branch], "Checkout \(branch) (your changes come along if they don't conflict)."),
                      step(["rebase", onto], "Replay \(branch)'s own commits on top of \(onto). Rewrites those (unpushed) commits; stops on conflicts.")]
         case .deleteRemoteBranch(let remote, let branch):
             title = "Delete \(remote)/\(branch)"
@@ -459,7 +466,7 @@ public struct RefComparison: Sendable {
     }
 }
 
-/// Resolves what the owner typed in "Check Out Tag or Revision" (a hash, tag, branch, `HEAD~2`…).
+/// Resolves what the owner typed in "Checkout Tag or Revision" (a hash, tag, branch, `HEAD~2`…).
 public enum RevisionResolver {
     public struct Resolved: Hashable, Sendable {
         public var hash: String

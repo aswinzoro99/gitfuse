@@ -205,7 +205,7 @@ public enum PullPlanner {
                 guard node.isInitialized else {
                     checks.append(SyncCheck(kind: .notInitialized(repository: node.path), level: .warning,
                                             title: "\(node.path) isn't set up yet",
-                                            detail: "GitFuse leaves it alone. Set it up with Project › Set Up Submodules…"))
+                                            detail: "GitFuse leaves it alone. Initialize it with Project › Initialize Submodules…"))
                     continue
                 }
                 guard let status = snapshot.statuses[node.path], let head = status.headCommit else { continue }

@@ -60,6 +60,17 @@ private struct FileDiffView: View {
     let change: FileChange
     @State private var loaded: LoadedDiff?
     @State private var error: GitCommandError?
+    /// Selected diff rows (unified view), for staging just those lines.
+    @State private var selectedRows = IndexSet()
+    @AppStorage("diffSideBySide") private var sideBySide = false
+
+    /// Which hunk and line each diff row is, so selected rows can become a patch.
+    private struct LineLocation {
+        var side: DiffLoader.Side
+        var hunk: Int
+        var line: Int
+        var isChange: Bool
+    }
 
     var body: some View {
         let key = DiffKey(id: row.id, staging: change.staging, kind: change.kind,
@@ -92,7 +103,7 @@ private struct FileDiffView: View {
                     }
                 }
                 Text(location)
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.head)
@@ -100,6 +111,16 @@ private struct FileDiffView: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
+            if let selection = lineSelection {
+                Button(selection.side == .staged ? "Unstage Selected Lines" : "Stage Selected Lines") { stageSelectedLines(selection) }
+                    .help("Only the selected + and − lines go \(selection.side == .staged ? "out of" : "into") the next commit (git apply --cached --recount)")
+            }
+            Toggle(isOn: $sideBySide) {
+                Image(systemName: "rectangle.split.2x1")
+            }
+            .toggleStyle(.button)
+            .help(sideBySide ? "Show as one column (select lines to stage them)" : "Show side by side: old on the left, new on the right")
+            .accessibilityLabel("Side by side")
             Button(row.checkState == .checked ? "Unstage File" : "Stage File") {
                 session.setStaged([row], staged: row.checkState != .checked)
             }
@@ -147,12 +168,12 @@ private struct FileDiffView: View {
     @ViewBuilder
     private func content(key: DiffKey) -> some View {
         if change.isConflicted {
-            message("This file has merge conflicts. Resolve them in your editor; conflict resolution inside GitFuse comes in Phase 6b.",
-                    symbol: "exclamationmark.triangle", tint: .red)
+            message("This file has merge conflicts.", symbol: "exclamationmark.triangle", tint: .red)
         } else if let error {
             message("git couldn't show this diff.\n\ngit said: \(error.message)", symbol: "xmark.octagon", tint: .red)
         } else if let loaded {
-            DiffTableView(rows: rows(loaded), documentID: "\(row.id.repository)/\(row.id.path)") { side, index in
+            DiffTableView(rows: rows(loaded), documentID: "\(row.id.repository)/\(row.id.path)", fileName: change.fileName,
+                          sideBySide: sideBySide, onSelectLines: { selectedRows = $0 }) { side, index in
                 toggleHunk(side: side, index: index, loaded: loaded)
             }
         } else {
@@ -226,6 +247,58 @@ private struct FileDiffView: View {
         }
         if rows.isEmpty { rows.append(.message("No changes to show.")) }
         return rows
+    }
+
+    /// Every row's place in the diff (nil for headers and messages), in the same order `rows(_:)` builds them.
+    private func locations(_ loaded: LoadedDiff) -> [LineLocation?] {
+        let sides: [(DiffLoader.Side, DiffLoader.Outcome?)] = [(.staged, loaded.staged), (.unstaged, loaded.unstaged)]
+        let present = sides.filter { side in
+            if case .diff? = side.1 { return true }
+            if case .tooLarge? = side.1 { return true }
+            return false
+        }
+        var result: [LineLocation?] = []
+        for (side, outcome) in present {
+            if present.count > 1 { result.append(nil) }
+            switch outcome {
+            case .tooLarge?: result.append(nil)
+            case .diff(let diff)?:
+                if diff.isBinary { result.append(nil) }
+                if diff.modeChanged, diff.oldMode != nil, diff.newMode != nil { result.append(nil) }
+                if diff.isRename, diff.hunks.isEmpty, diff.oldPath != nil { result.append(nil) }
+                for hunk in diff.hunks {
+                    result.append(nil)
+                    result += hunk.lines.indices.map { LineLocation(side: side, hunk: hunk.index, line: $0,
+                                                                    isChange: hunk.lines[$0].kind == .added || hunk.lines[$0].kind == .removed) }
+                }
+            default: break
+            }
+        }
+        return result
+    }
+
+    /// The selected changed lines, when they're all on one side (staged or not) and side by side is off.
+    private var lineSelection: (side: DiffLoader.Side, lines: [Int: Set<Int>])? {
+        guard !sideBySide, let loaded, !selectedRows.isEmpty else { return nil }
+        let all = locations(loaded)
+        let picked = selectedRows.compactMap { $0 < all.count ? all[$0] : nil }.filter(\.isChange)
+        guard let side = picked.first?.side, picked.allSatisfy({ $0.side == side }) else { return nil }
+        var lines: [Int: Set<Int>] = [:]
+        for location in picked { lines[location.hunk, default: []].insert(location.line) }
+        return (side, lines)
+    }
+
+    private func stageSelectedLines(_ selection: (side: DiffLoader.Side, lines: [Int: Set<Int>])) {
+        let outcome = selection.side == .staged ? loaded?.staged : loaded?.unstaged
+        guard case .diff(let diff)? = outcome else { return }
+        // One patch per hunk, applied in order (the last hunk first, so earlier line numbers stay valid).
+        let patches = selection.lines.keys.sorted(by: >).compactMap { index -> Data? in
+            guard index < diff.hunks.count else { return nil }
+            return diff.patch(for: diff.hunks[index], selecting: selection.lines[index] ?? [], reverse: selection.side == .staged)
+        }
+        guard !patches.isEmpty else { return }
+        selectedRows = []
+        session.applyLines(patches, file: change, in: row.id.repository, stage: selection.side == .unstaged)
     }
 
     private func toggleHunk(side: DiffLoader.Side, index: Int, loaded: LoadedDiff) {
@@ -305,7 +378,7 @@ private struct PointerChangeView: View {
                         Text(commit.subject).lineLimit(1)
                         Spacer(minLength: 8)
                         Text("\(commit.author) · \(commit.date.formatted(.relative(presentation: .named)))")
-                            .font(.caption)
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -314,7 +387,7 @@ private struct PointerChangeView: View {
                     Divider()
                 }
                 if total > commits.count {
-                    Text("and \(total - commits.count) more").font(.caption).foregroundStyle(.secondary).padding(10)
+                    Text("and \(total - commits.count) more").font(.subheadline).foregroundStyle(.secondary).padding(10)
                 }
             }
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.035)))
@@ -346,7 +419,7 @@ private struct MultipleSelectionView: View {
                 .disabled(!rows.contains { $0.file != nil })
             }
             Text("Tip: Space checks or unchecks the selected rows.")
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -393,7 +466,7 @@ struct DiscardSheet: View {
                     }
                 }
                 if request.items.count > 8 {
-                    Text("and \(request.items.count - 8) more").font(.caption).foregroundStyle(.secondary)
+                    Text("and \(request.items.count - 8) more").font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             VStack(alignment: .leading, spacing: 6) {

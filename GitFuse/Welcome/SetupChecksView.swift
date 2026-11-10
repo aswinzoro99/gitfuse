@@ -160,7 +160,7 @@ private struct IdentityDetailsButton: View {
                         }
                     }
                     Text("Read with `git config --global --get user.name` and `… user.email`. GitFuse never changes your git settings.")
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if !identity.isComplete {

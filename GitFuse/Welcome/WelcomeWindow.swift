@@ -131,7 +131,7 @@ private struct GitStatusCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("git \(runner.installation.version.description)").fontWeight(.semibold)
                     Text(FilePaths.abbreviatingHome(runner.installation.executable.path))
-                        .font(.caption.monospaced())
+                        .font(.subheadline.monospaced())
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -323,11 +323,11 @@ private struct RecentProjectRow: View {
                     if let head = project.head {
                         if head.isDetached {
                             Label(head.label, systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption.monospaced())
+                                .font(.subheadline.monospaced())
                                 .foregroundStyle(.orange)
                         } else {
                             Text(head.label)
-                                .font(.caption.monospaced())
+                                .font(.subheadline.monospaced())
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -466,7 +466,7 @@ private struct FirstLaunchView: View {
             FolderDropZone(isTargeted: isDropTargeted, compact: true)
                 .padding(.top, 8)
             Text("Submodules — nested ones too — are found from \(Text(".gitmodules").monospaced()). Nothing is changed in your repo.")
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .padding(.top, 8)
                 .fixedSize(horizontal: false, vertical: true)
@@ -497,7 +497,7 @@ private struct FirstLaunchView: View {
             Spacer()
             HStack {
                 Text("Settings live on this Mac only.")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Skip for now") { didCompleteFirstLaunch = true }

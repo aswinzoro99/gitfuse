@@ -233,6 +233,37 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: try #require(commands.first?.arguments.last)))
     }
 
+    @Test func stagesAndUnstagesSelectedLines() async throws {
+        let repo = try makeRepo(["notes.txt": "one\ntwo\nthree\nfour\n"])
+        try write("one\nTWO\nthree\nFOUR\nfive\n", to: repo.url.appending(path: "notes.txt"))
+        let stager = Stager(runner: runner, root: repo.url, patchDirectory: repo.url.appending(path: ".p"))
+        let change = try #require(try await status(repo.url).changes.first)
+        let unstaged = try #require(try await diff(change, .unstaged, in: repo.url))
+        let hunk = try #require(unstaged.hunks.first)
+        #expect(unstaged.hunks.count == 1)
+        // Select "-two" and "+TWO" only: four→FOUR and the new "five" stay unstaged.
+        let selected = Set(hunk.lines.indices.filter { ["two", "TWO"].contains(hunk.lines[$0].text) && hunk.lines[$0].kind != .context })
+        #expect(selected.count == 2)
+        #expect(unstaged.patch(for: hunk, selecting: [], reverse: false) == nil)
+        let patch = try #require(unstaged.patch(for: hunk, selecting: selected, reverse: false))
+        try await stager.apply(patch: patch, in: "", reverse: false, action: sink.context("Stage lines")).get()
+        #expect(try rawGit(["show", ":notes.txt"], in: repo.url) == "one\nTWO\nthree\nfour")
+        #expect(try String(contentsOf: repo.url.appending(path: "notes.txt"), encoding: .utf8) == "one\nTWO\nthree\nFOUR\nfive\n")
+
+        // Stage the rest, then unstage just "+five" again.
+        _ = try rawGit(["add", "notes.txt"], in: repo.url)
+        let afterAdd = try #require(try await status(repo.url).changes.first)
+        let staged = try #require(try await diff(afterAdd, .staged, in: repo.url))
+        let stagedHunk = try #require(staged.hunks.first)
+        let five = Set(stagedHunk.lines.indices.filter { stagedHunk.lines[$0].text == "five" })
+        let reverse = try #require(staged.patch(for: stagedHunk, selecting: five, reverse: true))
+        try await stager.apply(patch: reverse, in: "", reverse: true, action: sink.context("Unstage lines")).get()
+        #expect(try rawGit(["show", ":notes.txt"], in: repo.url) == "one\nTWO\nthree\nFOUR")
+        let commands = await sink.records.filter { $0.action.title.hasSuffix("lines") }
+        #expect(commands.allSatisfy { $0.commandClass == .indexOnly && !$0.isFailure })
+        #expect(commands.first?.arguments.prefix(3) == ["apply", "--cached", "--recount"])
+    }
+
     @Test func hunkStagingKeepsCarriageReturns() async throws {
         let repo = try makeRepo()
         try Data("a\r\nb\r\nc\r\n".utf8).write(to: repo.url.appending(path: "w.txt"))

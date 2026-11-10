@@ -170,16 +170,16 @@ private struct ProjectSummary: View {
             let sequences = session.sequences.filter(\.showInToolbar)
             if !sequences.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Sequences").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Sequences").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     ForEach(sequences) { sequence in
                         Button {
                             perform(session) { $0.startSequence(sequence) }
                         } label: {
                             HStack {
-                                Image(systemName: "play.fill").font(.caption).foregroundStyle(Color.accentColor)
+                                Image(systemName: "play.fill").font(.subheadline).foregroundStyle(Color.accentColor)
                                 Text(sequence.name)
                                 Spacer()
-                                if let shortcut = sequence.shortcut { Text("⌃⌥\(shortcut)").font(.caption).foregroundStyle(.secondary) }
+                                if let shortcut = sequence.shortcut { Text("⌃⌥\(shortcut)").font(.subheadline).foregroundStyle(.secondary) }
                             }
                             .contentShape(Rectangle())
                         }
@@ -210,7 +210,7 @@ private struct ProjectSummary: View {
                 } else {
                     Text(session.name).font(.headline)
                 }
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
             if let health = session.health { HeadlineBadge(headline: health.headline) }
@@ -245,7 +245,7 @@ private struct ProjectSummary: View {
             }
             if quiet > 0 {
                 Text("\(quiet) more \(quiet == 1 ? "repository" : "repositories") in sync")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.vertical, 4)
             }
@@ -270,7 +270,7 @@ private struct ProjectSummary: View {
         let status = session.status?.statuses[node.path]
         let level = level(node)
         return HStack(spacing: 6) {
-            Image(systemName: level.symbol).foregroundStyle(level.color).font(.caption)
+            Image(systemName: level.symbol).foregroundStyle(level.color).font(.subheadline)
             Text(node.path.isEmpty ? session.name : node.pathInParent)
                 .fontWeight(node.depth == 0 ? .semibold : .regular)
                 .lineLimit(1)
@@ -278,12 +278,12 @@ private struct ProjectSummary: View {
                 .layoutPriority(1)
             Spacer(minLength: 4)
             Text(status?.branch ?? (status == nil ? "–" : "detached"))
-                .font(.caption.monospaced())
+                .font(.subheadline.monospaced())
                 .foregroundStyle(status?.isDetached == true ? Color.red : .secondary)
                 .lineLimit(1)
                 .frame(maxWidth: 110, alignment: .trailing)
             Text((status?.changedPaths ?? 0) > 0 ? "\(status!.changedPaths)" : "–")
-                .font(.caption.monospacedDigit())
+                .font(.subheadline.monospacedDigit())
                 .foregroundStyle((status?.changedPaths ?? 0) > 0 ? Color.orange : .secondary)
                 .frame(width: 50, alignment: .trailing)
                 .help("Files changed and not committed")
@@ -299,7 +299,7 @@ private struct ProjectSummary: View {
                         .help("↑ commits to push · ↓ commits to pull (from the last fetch)\(status?.upstream.map { ", compared with \($0)" } ?? "")")
                 }
             }
-            .font(.caption.monospacedDigit())
+            .font(.subheadline.monospacedDigit())
             .lineLimit(1)
             .frame(width: 62, alignment: .trailing)
         }
@@ -354,14 +354,14 @@ private struct ProjectSummary: View {
         HStack(spacing: 6) {
             if session.isFetching {
                 ProgressView().controlSize(.mini)
-                Text("Fetching every repository (download only)…").font(.caption).foregroundStyle(.secondary)
+                Text("Fetching every repository (download only)…").font(.subheadline).foregroundStyle(.secondary)
             } else if !session.fetchFailures.isEmpty {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.subheadline)
                 Text("Last fetch failed for \(session.fetchFailures.count == 1 ? session.fetchFailures.keys.first.map { $0.isEmpty ? session.name : $0 } ?? "1 repo" : "\(session.fetchFailures.count) repos"): ↓ counts may be old")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.subheadline).foregroundStyle(.orange)
                     .help(session.fetchFailures.map { "\($0.key.isEmpty ? session.name : $0.key): \($0.value.message(limit: 200).text)" }.sorted().joined(separator: "\n"))
             } else {
-                Text(fetchText).font(.caption).foregroundStyle(.secondary)
+                Text(fetchText).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
             Button {

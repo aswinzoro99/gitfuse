@@ -19,7 +19,7 @@ public struct PointerExplanation: Sendable {
     public static func label(_ health: PointerHealth) -> String {
         switch health {
         case .inSync: "matches"
-        case .submoduleAhead: "not in parent yet"
+        case .submoduleAhead: "new commits"
         case .checkoutBehind: "behind parent"
         case .diverged: "differs from parent"
         case .pointerUnpushed: "commit not pushed"

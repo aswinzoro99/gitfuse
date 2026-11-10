@@ -31,6 +31,7 @@ struct BranchesWorkspace: View {
     @State private var targeted: String?
     @State private var tags: [TagInfo] = []
     @State private var isLoading = false
+    @SceneStorage("branchBoardShowsHelp") private var showsGestureHelp = false
 
     private var repository: String {
         if case .repository(let path) = session.selection, session.graph?[path]?.isInitialized == true { return path }
@@ -63,9 +64,11 @@ struct BranchesWorkspace: View {
                 .padding(18)
             }
             .frame(maxWidth: .infinity)
-            Divider()
-            GestureHelp()
-                .frame(width: 270)
+            if showsGestureHelp {
+                Divider()
+                GestureHelp()
+                    .frame(width: 270)
+            }
         }
         .background(Color(nsColor: .textBackgroundColor))
         .task(id: reloadKey) { await load() }
@@ -83,14 +86,22 @@ struct BranchesWorkspace: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text("Branches").font(.title3.weight(.semibold))
+            Text("Branch Board").font(.title3.weight(.semibold))
             Text(repositoryName).foregroundStyle(.secondary)
             if isLoading { ProgressView().controlSize(.small) }
             Spacer()
             Button {
+                showsGestureHelp.toggle()
+            } label: {
+                Image(systemName: "questionmark.circle")
+            }
+            .buttonStyle(.borderless)
+            .help(showsGestureHelp ? "Hide the drag gestures" : "Show what each drag does")
+            .accessibilityLabel("Drag gestures help")
+            Button {
                 session.show(.checkoutRevision(repository: repository, revision: ""))
             } label: {
-                Label("Check Out Tag or Revision…", systemImage: "scope")
+                Label("Checkout Tag or Revision…", systemImage: "scope")
             }
             .help("Check out any commit, tag or branch by name or hash")
             Button {
@@ -164,14 +175,14 @@ struct BranchesWorkspace: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Text("Tags · \(tags.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    Text("right-click a tag to check it out, push or delete it").font(.caption).foregroundStyle(.secondary)
+                    Text("right-click a tag to check it out, push or delete it").font(.subheadline).foregroundStyle(.secondary)
                 }
                 FlowLayout(spacing: 8, lineSpacing: 8) {
                     ForEach(tags.prefix(60)) { tag in
                         HStack(spacing: 5) {
                             Image(systemName: "tag").foregroundStyle(.orange)
                             Text(tag.name).font(.callout.monospaced().weight(.semibold))
-                            Text(tag.commit.prefix(7)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Text(tag.commit.prefix(7)).font(.subheadline.monospaced()).foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, 9).padding(.vertical, 5)
                         .background(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(nsColor: .separatorColor)))
@@ -180,7 +191,7 @@ struct BranchesWorkspace: View {
                         .contextMenu { TagMenuItems(tag: tag, remote: remote, repository: repository, session: session) }
                     }
                     if tags.count > 60 {
-                        Text("+\(tags.count - 60) more in History").font(.caption).foregroundStyle(.secondary)
+                        Text("+\(tags.count - 60) more in History").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -195,7 +206,7 @@ struct BranchesWorkspace: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Text("Commits on \(focus.name) not on \(head.name)").font(.subheadline.weight(.semibold))
-                    Text("drag one onto \(head.name) to cherry-pick").font(.caption).foregroundStyle(.secondary)
+                    Text("drag one onto \(head.name) to cherry-pick").font(.subheadline).foregroundStyle(.secondary)
                 }
                 if commits.isEmpty {
                     Text("None: \(head.name) already has everything on \(focus.name).").font(.callout).foregroundStyle(.secondary)
@@ -204,7 +215,7 @@ struct BranchesWorkspace: View {
                     ForEach(commits) { commit in
                         HStack(spacing: 6) {
                             Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                            Text(commit.shortHash).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Text(commit.shortHash).font(.subheadline.monospaced()).foregroundStyle(.secondary)
                             Text(commit.subject).lineLimit(1)
                         }
                         .font(.callout)
@@ -235,7 +246,7 @@ struct BranchesWorkspace: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Text("Submodules").font(.subheadline.weight(.semibold))
-                    Text("drag a submodule onto “Latest on remote” to bump it").font(.caption).foregroundStyle(.secondary)
+                    Text("drag a submodule onto “Latest on remote” to bump it").font(.subheadline).foregroundStyle(.secondary)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], spacing: 10) {
                     ForEach(children, id: \.self) { child in
@@ -254,16 +265,16 @@ struct BranchesWorkspace: View {
             HStack {
                 Text(session.graph?[path]?.pathInParent ?? path).fontWeight(.semibold)
                 Spacer()
-                if let report { PointerHealthLabel(health: report.health).font(.caption) }
+                if let report { PointerHealthLabel(health: report.health).font(.subheadline) }
             }
-            Text(newerText(status)).font(.caption).foregroundStyle((status?.behind ?? 0) > 0 ? .orange : .secondary)
+            Text(newerText(status)).font(.subheadline).foregroundStyle((status?.behind ?? 0) > 0 ? .orange : .secondary)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8).strokeBorder(picked == .submodule(path) ? Color.accentColor : Color(nsColor: .separatorColor)))
         .draggable(BranchDragItem.submodule(path).payload)
         .onTapGesture { tapped(.submodule(path)) }
         .contextMenu {
-            Button("Bump to Latest on Remote") { bump(path) }.disabled((status?.behind ?? 0) == 0)
+            Button("Update to Latest Remote Commit") { bump(path) }.disabled((status?.behind ?? 0) == 0)
         }
     }
 
@@ -279,7 +290,7 @@ struct BranchesWorkspace: View {
         VStack(spacing: 4) {
             Image(systemName: "arrow.up")
             Text("Latest on remote").fontWeight(.semibold)
-            Text("drop to update").font(.caption)
+            Text("drop to update").font(.subheadline)
         }
         .foregroundStyle(Color.accentColor)
         .frame(maxWidth: .infinity, minHeight: 60)
@@ -414,15 +425,15 @@ private struct DropMenuView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(menu.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 8)
+            Text(menu.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 8)
             ForEach(Array(menu.actions.enumerated()), id: \.offset) { index, action in
                 Button {
                     choose(action)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title(action)).fontWeight(.semibold)
-                        Text(action.summary).font(.caption).foregroundStyle(.secondary)
-                        if let prediction = predictions[action] { PredictionLabel(prediction: prediction).font(.caption) }
+                        Text(action.summary).font(.subheadline).foregroundStyle(.secondary)
+                        if let prediction = predictions[action] { PredictionLabel(prediction: prediction).font(.subheadline) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
@@ -432,8 +443,7 @@ private struct DropMenuView: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(index == 0 ? Color.accentColor.opacity(0.1) : .clear))
                 .keyboardShortcut(index == 0 ? .defaultAction : nil)
             }
-            Text("Opens a plan card with the exact commands. Nothing runs yet.")
-                .font(.caption).foregroundStyle(.secondary).padding(10)
+            Spacer().frame(height: 6)
         }
         .padding(4)
         .frame(width: 380)
@@ -458,7 +468,7 @@ private struct BranchCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).font(.caption)
+                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).font(.subheadline)
                 Text(branch.name).font(.callout.monospaced().weight(.semibold)).lineLimit(1).truncationMode(.middle)
                 if branch.isHead {
                     Text("HEAD").font(.caption2.weight(.bold)).foregroundStyle(.white)
@@ -469,7 +479,7 @@ private struct BranchCard: View {
                 counts
             }
             Text("\(branch.subject) · \(branch.author) · \(branch.date.formatted(.relative(presentation: .named)))")
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 9).fill(isTargeted ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.03)))
@@ -489,11 +499,11 @@ private struct BranchCard: View {
     private var counts: some View {
         if branch.kind == .local {
             if branch.upstream == nil {
-                Text("local only").font(.caption).foregroundStyle(.secondary)
+                Text("local only").font(.subheadline).foregroundStyle(.secondary)
             } else if let label = branch.syncLabel {
-                Text(label).font(.caption.monospacedDigit()).foregroundStyle(.blue).help(branch.syncHelp)
+                Text(label).font(.subheadline.monospacedDigit()).foregroundStyle(.blue).help(branch.syncHelp)
             } else {
-                Text(branch.ahead == nil ? "remote branch gone" : "up to date").font(.caption).foregroundStyle(.secondary).help(branch.syncHelp)
+                Text(branch.ahead == nil ? "remote branch gone" : "up to date").font(.subheadline).foregroundStyle(.secondary).help(branch.syncHelp)
             }
         }
     }
@@ -511,7 +521,7 @@ private struct GestureHelp: View {
                 gesture("arrow.up", "Submodule → Latest on remote", "Update it to the newest commit")
                 Divider()
                 Text("No dragging? Two clicks").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                Text("Click a branch (it's picked), then click the target. Esc cancels. Right-click any card for the same actions; double-click a local branch to switch to it.")
+                Text("Click a branch, then its target (Esc cancels). Right-click a card for its actions; double-click to checkout.")
                     .font(.callout).foregroundStyle(.secondary)
                 Text("Either way, a plan card with the exact commands appears before anything runs.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -526,7 +536,7 @@ private struct GestureHelp: View {
             Image(systemName: symbol).frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.semibold)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
             }
         }
         .font(.callout)

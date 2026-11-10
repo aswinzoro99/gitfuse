@@ -111,9 +111,9 @@ struct PrefillSentSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("What Prefill sent to Gemini").font(.headline)
                 Text("POST \(GeminiClient.endpoint(model: result.model).absoluteString) · \(result.date.formatted(date: .omitted, time: .shortened)) · \(result.summary)\(result.isShortened ? " (shortened)" : "") · \((result.system.count + result.user.count) / 1000)k characters")
-                    .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    .font(.subheadline.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 Text("Your API key went in the x-goog-api-key header; it isn't shown here or in the Command log.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(16)
             Divider()
@@ -142,9 +142,9 @@ struct PrefillSentSheet: View {
 
     private func block(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             Text(text)
-                .font(.caption.monospaced())
+                .font(.subheadline.monospaced())
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)

@@ -42,7 +42,7 @@ struct SubmoduleSuggestion: Equatable {
                 title: missing.count == 1 ? "\(missing[0].path) isn't downloaded yet" : "\(missing.count) submodules aren't downloaded yet",
                 detail: "GitFuse can't show their changes until they're set up. "
                     + (missing.count == 1 ? "" : names(missing.map(\.path)) + "."),
-                button: "Set Up…")
+                button: "Initialize…")
         }
 
         let mismatched = submodules.filter { node in
@@ -69,7 +69,7 @@ struct SubmoduleSuggestion: Equatable {
                     + (mismatched.isEmpty
                         ? "Sync puts them back on the branch .gitmodules names, without changing files."
                         : "Usually after a pull or switching branches. Sync moves them there, on their branch where possible."),
-                button: "Sync…")
+                button: "Update…")
         }
 
         let outdated = submodules.filter { node in

@@ -89,7 +89,7 @@ struct ActionPlanSheet: View {
                     }
                     Spacer()
                     if model.phase == .review {
-                        Text("Nothing has run yet").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text("Nothing has run yet").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(Capsule().fill(Color.primary.opacity(0.07)))
                     }
@@ -109,15 +109,15 @@ struct ActionPlanSheet: View {
                     ForEach(model.plan.stages) { stage in
                         ForEach(stage.steps) { step in
                             PlanCommandLine(flow: model, step: step)
-                            Text(step.explanation).font(.caption).foregroundStyle(step.effectiveRisk == .destructive ? .red : .secondary)
+                            Text(step.explanation).font(.subheadline).foregroundStyle(step.effectiveRisk == .destructive ? .red : .secondary)
                                 .padding(.leading, model.isReviewing ? 0 : 22)
                             if case .failed? = model.states[step.id] { FailureOutput(flow: model, step: step) }
                         }
                     }
                     if let attachment = model.attachment {
-                        Text(attachment.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
+                        Text(attachment.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
                         Text(attachment.text)
-                            .font(.caption.monospaced())
+                            .font(.subheadline.monospaced())
                             .textSelection(.enabled)
                             .padding(8)
                             .frame(maxWidth: .infinity, alignment: .leading)

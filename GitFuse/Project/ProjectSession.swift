@@ -35,6 +35,10 @@ final class ProjectSession: Identifiable {
     var discardRequest: DiscardRequest?
     /// The text in the commit box ("What did you change?").
     var commitMessage = ""
+    /// The commit box's "Amend last commit" checkbox.
+    var amendLastCommit = false
+    /// The message Amend loaded from the last commit (cleared again if Amend is turned off untouched).
+    @ObservationIgnored var amendLoadedMessage: String?
     /// A short note under the commit box (e.g. after Prefill), cleared after a few seconds.
     var commitBoxNote: String?
     /// Prefill is asking Gemini.
@@ -58,6 +62,8 @@ final class ProjectSession: Identifiable {
     var refSheet: RefSheet?
     /// The toolbar's branch popup is open.
     var showsBranchPopover = false
+    /// The last quick action (checkout, new branch, rename…) and its toast.
+    var quickAction: QuickActionRun?
     /// History's branch and filters (kept here so "Show History of…" elsewhere can set them).
     var historyFilter = HistoryFilter()
     /// Asks the window to show another main view (e.g. History after "Show History of…").

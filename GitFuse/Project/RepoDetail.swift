@@ -159,10 +159,10 @@ private struct ProjectOverviewView: View {
             }
             Button("Project Settings…") { session.showsProjectSettings = true }
                 .buttonStyle(.link)
-                .font(.caption)
+                .font(.subheadline)
                 .padding(.top, 4)
         }
-        .font(.caption)
+        .font(.subheadline)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
     }
@@ -205,7 +205,7 @@ private struct ProjectOverviewView: View {
             let issues = [
                 (h.backwardsPointers, "backwards"), (h.unpushedPointers, "unpushed"),
                 (h.staleCheckouts, "behind parent"),
-                (h.notRecorded, "not in parent yet"), (h.unknownPointers, "can't tell"),
+                (h.notRecorded, "new commits"), (h.unknownPointers, "can't tell"),
             ].filter { $0.0 > 0 }
             let inSync = snapshot.pointers.values.filter { $0.health == .inSync }.count
             if issues.isEmpty {
@@ -525,7 +525,7 @@ struct UninitializedSubmodulesBanner: View {
                     Button("Copy") { Pasteboard.copy(command) }
                         .controlSize(.small)
                     if let setUp {
-                        Button("Set Up…", action: setUp)
+                        Button("Initialize…", action: setUp)
                             .controlSize(.small)
                             .buttonStyle(.borderedProminent)
                     }

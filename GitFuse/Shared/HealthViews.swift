@@ -63,7 +63,7 @@ struct HeadlineBadge: View {
     var body: some View {
         Label(headline.text, systemImage: headline.level.symbol)
             .labelStyle(TightLabelStyle())
-            .font(.caption.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(headline.level.color)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -106,13 +106,13 @@ struct DetachedChip: View {
     var body: some View {
         Label("Detached · \(commit.map { String($0.prefix(7)) } ?? "?")", systemImage: "exclamationmark.triangle.fill")
             .labelStyle(TightLabelStyle())
-            .font(.caption.weight(.medium))
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(.red)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.red.opacity(0.13)))
             .help("No branch is checked out. A commit made here belongs to no branch and can be lost. "
-                + "Switch to a branch before committing.")
+                + "Checkout a branch before committing.")
     }
 }
 
@@ -123,7 +123,7 @@ struct CountBadge: View {
 
     var body: some View {
         Text("\(count)")
-            .font(.caption.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
             .monospacedDigit()
             .foregroundStyle(tint)
             .padding(.horizontal, 6)

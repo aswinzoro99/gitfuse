@@ -14,7 +14,7 @@ struct ToolbarBranchButton: View {
             session.showsBranchPopover.toggle()
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "arrow.triangle.branch").font(.caption)
+                Image(systemName: "arrow.triangle.branch").font(.subheadline)
                 Text(label).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
             }
@@ -74,7 +74,7 @@ struct BranchPopover: View {
             .frame(height: 440)
             Divider()
             Text("Every action opens a plan card with the exact git commands first.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.vertical, 8)
         }
         .frame(width: 380)
@@ -115,7 +115,7 @@ struct BranchPopover: View {
             QuickAction(title: "New Branch…", symbol: "plus", shortcut: "") { [session, repository] in
                 session.show(.newBranch(repository: repository, startPoint: nil))
             },
-            QuickAction(title: "Check Out Tag or Revision…", symbol: "scope", shortcut: "") { [session, repository] in
+            QuickAction(title: "Checkout Tag or Revision…", symbol: "scope", shortcut: "") { [session, repository] in
                 session.show(.checkoutRevision(repository: repository, revision: ""))
             },
             QuickAction(title: "Show History", symbol: "clock.arrow.circlepath", shortcut: "⌃⌘2") { [session, repository] in
@@ -133,7 +133,7 @@ struct BranchPopover: View {
                     Image(systemName: action.symbol).frame(width: 18).foregroundStyle(Color.accentColor)
                     Text(action.title)
                     Spacer()
-                    Text(action.shortcut).font(.caption).foregroundStyle(.secondary)
+                    Text(action.shortcut).font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
@@ -183,7 +183,7 @@ struct BranchPopover: View {
                 .menuIndicator(.hidden)
             }
             if search.isEmpty, shown.count > 15 {
-                Text("\(shown.count - 15) more: type to search").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12)
+                Text("\(shown.count - 15) more: type to search").font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 12)
             }
         }
     }
@@ -210,7 +210,7 @@ struct BranchPopover: View {
             Image(systemName: symbol).frame(width: 18).foregroundStyle(tint)
             Text(name).fontWeight(isCurrent ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 6)
-            Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Text(detail).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 12)

@@ -216,7 +216,7 @@ private struct AppCommands: Commands {
             Button("History") { mainMode = .history }
                 .keyboardShortcut("2", modifiers: [.command, .control])
                 .disabled(mainMode == nil)
-            Button("Branches") { mainMode = .branches }
+            Button("Branch Board (Drag & Drop)") { mainMode = .branches }
                 .keyboardShortcut("3", modifiers: [.command, .control])
                 .disabled(mainMode == nil)
             Button("Sequences") { mainMode = .sequences }
@@ -234,13 +234,13 @@ private struct AppCommands: Commands {
                 .disabled(session?.assessment == nil)
             Divider()
             // Submodules: what the selected submodule (or every submodule) should be at.
-            Button(session?.submoduleScopeName.map { "Sync \($0)…" } ?? "Sync Submodules…") { session?.beginSync(.sync) }
+            Button(session?.submoduleScopeName.map { "Update \($0)…" } ?? "Update Submodules…") { session?.beginSync(.sync) }
                 .keyboardShortcut("j", modifiers: [.command, .control])
                 .disabled(session?.assessment == nil || !(session?.hasSubmodules ?? false))
-            Button(session?.submoduleScopeName.map { "Update \($0) to Latest…" } ?? "Update Submodules to Latest…") { session?.beginSync(.update) }
+            Button(session?.submoduleScopeName.map { "Update \($0) to Latest…" } ?? "Update Submodules to Latest Remote…") { session?.beginSync(.update) }
                 .keyboardShortcut("u", modifiers: [.command, .control])
                 .disabled(session?.assessment == nil || !(session?.hasSubmodules ?? false))
-            Button("Set Up Submodules…") { session?.beginSync(.setUp, scope: .some(nil)) }
+            Button("Initialize Submodules…") { session?.beginSync(.setUp, scope: .some(nil)) }
                 .disabled(session?.assessment == nil || (session?.graph?.summary.uninitialized.isEmpty ?? true))
             Divider()
             Button(session?.isPrefilling == true ? "Stop Prefill" : "Prefill Commit Message") { session?.prefillCommitMessage() }
@@ -250,7 +250,7 @@ private struct AppCommands: Commands {
                 .disabled(session?.assessment == nil || session?.head == nil)
             Button("New Branch…") { if let session { session.show(.newBranch(repository: session.actionScope ?? "", startPoint: nil)) } }
                 .disabled(session?.assessment == nil)
-            Button("Check Out Tag or Revision…") {
+            Button("Checkout Tag or Revision…") {
                 if let session { session.show(.checkoutRevision(repository: session.actionScope ?? "", revision: "")) }
             }
             .disabled(session?.assessment == nil)

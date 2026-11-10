@@ -38,7 +38,7 @@ private struct AllReposRow: View {
             Spacer(minLength: 4)
             if let health = session.health {
                 Text(health.changedPaths == 1 ? "1 change" : "\(health.changedPaths) changes")
-                    .font(.caption.weight(.medium))
+                    .font(.subheadline.weight(.medium))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
@@ -112,7 +112,7 @@ private struct RepoRow: View {
                 }
             }
             detailLine(snapshot: snapshot, status: status)
-                .font(.caption)
+                .font(.subheadline)
                 .padding(.leading, 21)
         }
         .padding(.vertical, 3)
@@ -162,7 +162,7 @@ private struct RepoRow: View {
             if node.isRoot {
                 let toRecord = snapshot.childrenToRecord(of: "")
                 if !toRecord.isEmpty {
-                    Label("\(toRecord.count) not in parent yet", systemImage: "arrow.up.circle")
+                    Label("\(toRecord.count) with new commits", systemImage: "arrow.up.circle")
                         .labelStyle(TightLabelStyle())
                         .foregroundStyle(.orange)
                         .fixedSize()
@@ -203,7 +203,7 @@ private struct SidebarFooter: View {
                     ProgressView().controlSize(.mini)
                 }
                 Text(statusLine)
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -219,7 +219,7 @@ private struct SidebarFooter: View {
             } label: {
                 HStack(spacing: 4) {
                     Text("Submodule status")
-                        .font(.caption.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.bold))
                         .rotationEffect(.degrees(showsLegend ? 90 : 0))
@@ -241,7 +241,7 @@ private struct SidebarFooter: View {
                         Image(systemName: health.symbol)
                             .foregroundStyle(health.level.color)
                     }
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                 }
             }

@@ -91,7 +91,7 @@ public struct ProjectHealthSummary: Codable, Hashable, Sendable {
         if let first = blocked.first(where: { $0.0 > 0 }) { return Headline(level: .blocked, text: first.1) }
         let attention: [(Int, String)] = [
             (commitsToPush, "\(commitsToPush) to push"),
-            (notRecorded, "\(notRecorded) not in parent yet"),
+            (notRecorded, "\(notRecorded) with new commits"),
             (staleCheckouts, plural(staleCheckouts, "submodule behind parent", "submodules behind parent")),
             (uninitialized, "\(uninitialized) not initialized"),
             (commitsToPull, "\(commitsToPull) to pull"),

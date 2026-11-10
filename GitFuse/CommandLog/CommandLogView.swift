@@ -88,7 +88,7 @@ struct CommandLogPanel: View {
                 Text("\(model.hiddenBackgroundCount) background commands hidden")
             }
         }
-        .font(.caption)
+        .font(.subheadline)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
@@ -262,7 +262,7 @@ private struct ActionGroupView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
                     .frame(width: 12)
@@ -337,11 +337,11 @@ private struct CommandRowView: View {
                         .controlSize(.small)
                 }
                 Text(exitText)
-                    .font(.caption.monospaced())
+                    .font(.subheadline.monospaced())
                     .foregroundStyle(record.isFailure ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     .help(exitHelp)
                 Text(record.duration.map(Format.duration) ?? "")
-                    .font(.caption.monospaced())
+                    .font(.subheadline.monospaced())
                     .foregroundStyle(.secondary)
                     .frame(minWidth: 44, alignment: .trailing)
                 Image(systemName: "chevron.right")
@@ -415,36 +415,36 @@ private struct RecordDetails: View {
             if record.stdout.text.count + record.stderr.text.count > Self.displayLimit, !showsFullOutput {
                 Button("Show all output") { showsFullOutput = true }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(.subheadline)
             }
             if record.stdout.isTruncated || record.stderr.isTruncated {
                 Label("Showing the start and end of \(Format.bytes(max(record.stdout.byteCount, record.stderr.byteCount))) of output.",
                       systemImage: "scissors")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
             if record.stdout.text.isEmpty, record.stderr.text.isEmpty, record.note == nil, record.status.isFinished {
                 Text("No output.")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
             if let note = record.note {
                 Label(note, systemImage: "info.circle")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
             if case .refused(let reason) = record.status {
                 Label(reason, systemImage: "nosign")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.red)
             }
             if case .failedToLaunch(let reason) = record.status {
                 Label(reason, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.red)
             }
             Text(context)
-                .font(.caption.monospaced())
+                .font(.subheadline.monospaced())
                 .foregroundStyle(.tertiary)
                 .textSelection(.enabled)
         }

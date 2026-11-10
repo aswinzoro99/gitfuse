@@ -85,7 +85,7 @@ struct SequencesWorkspace: View {
                     HStack {
                         Text(sequence.name).fontWeight(.semibold)
                         Spacer()
-                        if let shortcut = sequence.shortcut { Text("⌃⌥\(shortcut)").font(.caption).foregroundStyle(.secondary) }
+                        if let shortcut = sequence.shortcut { Text("⌃⌥\(shortcut)").font(.subheadline).foregroundStyle(.secondary) }
                     }
                     HStack(spacing: 4) {
                         if let succeeded = sequence.lastRunSucceeded {
@@ -94,7 +94,7 @@ struct SequencesWorkspace: View {
                         Text("\(sequence.steps.count) step\(sequence.steps.count == 1 ? "" : "s") · "
                              + (sequence.lastRun.map { "last run \(Format.lastOpened($0))" } ?? "never run"))
                     }
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 2)
                 .tag(sequence.id)
@@ -133,7 +133,7 @@ private struct SequenceEditor: View {
                             Text("asked each run").foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text("Built-in: {repo} {branch} {date}").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text("Built-in: {repo} {branch} {date}").font(.subheadline.monospaced()).foregroundStyle(.secondary)
                     }
                     .font(.callout)
                     Text("Steps · run top to bottom, one at a time").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -180,7 +180,7 @@ private struct SequenceEditor: View {
             HStack {
                 Button("Delete", role: .destructive, action: delete)
                 Spacer()
-                Text("Saved").font(.caption).foregroundStyle(.secondary)
+                Text("Saved").font(.subheadline).foregroundStyle(.secondary)
                 Button("Duplicate", action: duplicate)
                 Button("Dry Run…") { session.startSequence(sequence) }
                     .buttonStyle(.borderedProminent)
@@ -217,15 +217,15 @@ private struct StepEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("\(number)").font(.caption.weight(.semibold)).frame(width: 20, height: 20)
+                Text("\(number)").font(.subheadline.weight(.semibold)).frame(width: 20, height: 20)
                     .background(Circle().fill(Color.primary.opacity(0.08)))
-                Text(kindLabel).font(.caption.weight(.semibold)).foregroundStyle(kindTint)
+                Text(kindLabel).font(.subheadline.weight(.semibold)).foregroundStyle(kindTint)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Capsule().fill(kindTint.opacity(0.13)))
                 TextField("Title", text: $step.title).textFieldStyle(.plain).fontWeight(.semibold)
                 Spacer()
                 if step.alwaysAsks {
-                    Label("Always asks", systemImage: "lock").font(.caption).foregroundStyle(.orange)
+                    Label("Always asks", systemImage: "lock").font(.subheadline).foregroundStyle(.orange)
                         .help("The run stops here and shows the commands (and the push checks) before running them.")
                 }
                 Menu {
@@ -285,7 +285,7 @@ private struct StepEditor: View {
                     }
                     .fixedSize()
                 }
-                .font(.caption)
+                .font(.subheadline)
                 .controlSize(.small)
             }
         }
@@ -364,7 +364,7 @@ private struct WhatWillRun: View {
             Text("What will run").font(.headline)
             ForEach(sequence.variables, id: \.self) { name in
                 HStack {
-                    Text("Preview with {\(name)}").font(.caption).foregroundStyle(.secondary)
+                    Text("Preview with {\(name)}").font(.subheadline).foregroundStyle(.secondary)
                     TextField(name, text: Binding(get: { values[name] ?? "" }, set: { values[name] = $0 }))
                         .textFieldStyle(.roundedBorder).controlSize(.small)
                 }
@@ -376,22 +376,22 @@ private struct WhatWillRun: View {
                             HStack {
                                 Text("\(index + 1)  \(step.step.title)").fontWeight(.semibold)
                                 Spacer()
-                                Text(detail(step)).font(.caption).foregroundStyle(.secondary)
+                                Text(detail(step)).font(.subheadline).foregroundStyle(.secondary)
                             }
                             switch step.body {
                             case .git(let steps):
                                 ForEach(steps) { planStep in
                                     Text(planStep.commandLine)
-                                        .font(.caption.monospaced()).textSelection(.enabled)
+                                        .font(.subheadline.monospaced()).textSelection(.enabled)
                                 }
                                 if !step.missing.isEmpty {
-                                    Text("Skipped (not in this project): \(step.missing.joined(separator: ", "))").font(.caption).foregroundStyle(.orange)
+                                    Text("Skipped (not in this project): \(step.missing.joined(separator: ", "))").font(.subheadline).foregroundStyle(.orange)
                                 }
                             case .action(let action):
                                 Text(action == .push ? "Push readiness check, then asks" : action == .pullAll ? "Plan, then asks" : "git fetch in every repo")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.subheadline).foregroundStyle(.secondary)
                             case .pause(let message):
-                                Text(message).font(.caption).foregroundStyle(.secondary)
+                                Text(message).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
                         .padding(10)
@@ -401,7 +401,7 @@ private struct WhatWillRun: View {
                 }
             }
             Text("Pushes, pulls and steps that can't be undone always stop and ask first. Every command goes into the Command log under the run.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(14)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -430,7 +430,7 @@ struct SequenceRunSheet: View {
                     Image(systemName: "play.fill").foregroundStyle(.blue)
                     Text(run.sequence.name).font(.title3.weight(.semibold))
                     Spacer()
-                    Text(phaseText).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Text(phaseText).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
                 if run.phase == .review {
                     ForEach(run.sequence.variables, id: \.self) { name in
@@ -438,7 +438,7 @@ struct SequenceRunSheet: View {
                             Text("{\(name)}").font(.callout.monospaced()).foregroundStyle(.purple)
                             TextField(name, text: Binding(get: { run.values[name] ?? "" }, set: { run.values[name] = $0 }))
                                 .textFieldStyle(.roundedBorder)
-                            if let problem = run.problems[name] { Text(problem).font(.caption).foregroundStyle(.red) }
+                            if let problem = run.problems[name] { Text(problem).font(.subheadline).foregroundStyle(.red) }
                         }
                     }
                 }
@@ -495,14 +495,14 @@ struct SequenceRunSheet: View {
                 icon(state, number)
                 Text(step.step.title).fontWeight(.semibold)
                 Spacer()
-                if case .failed? = state { Text("Failed").font(.caption).foregroundStyle(.red) }
-                if state == .skipped { Text("Skipped").font(.caption).foregroundStyle(.secondary) }
+                if case .failed? = state { Text("Failed").font(.subheadline).foregroundStyle(.red) }
+                if state == .skipped { Text("Skipped").font(.subheadline).foregroundStyle(.secondary) }
             }
             switch step.body {
             case .git(let steps):
                 if run.pendingSteps != nil, run.currentStep == step.id {
                     Label("This step pushes or can't be undone. Check the commands, then run them.", systemImage: "lock")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.subheadline).foregroundStyle(.orange)
                 }
                 ForEach(steps) { planStep in
                     if let controller = run.controllers[step.id], let match = controller.plan.steps.first(where: { $0.gitArguments == planStep.gitArguments }) {
@@ -536,7 +536,7 @@ struct SequenceRunSheet: View {
                 }
             }
             if case .failed(let message)? = state {
-                Text(message).font(.caption.monospaced()).foregroundStyle(.red).textSelection(.enabled)
+                Text(message).font(.subheadline.monospaced()).foregroundStyle(.red).textSelection(.enabled)
             }
         }
         .padding(10)
@@ -546,7 +546,7 @@ struct SequenceRunSheet: View {
     private func syncConfirm(_ draft: SyncDraft) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(draft.checks.filter { $0.level == .warning }) { check in
-                Label(check.title, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                Label(check.title, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.orange)
             }
             ForEach(draft.plan.steps) { step in PlanCommandLine(flow: ReviewOnly.shared, step: step) }
             HStack {
@@ -566,7 +566,7 @@ struct SequenceRunSheet: View {
         case .waiting: Image(systemName: "pause.circle.fill").foregroundStyle(.blue)
         case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
         case .skipped: Image(systemName: "minus.circle").foregroundStyle(.secondary)
-        default: Text("\(number)").font(.caption.weight(.semibold)).frame(width: 18, height: 18).background(Circle().fill(Color.primary.opacity(0.08)))
+        default: Text("\(number)").font(.subheadline.weight(.semibold)).frame(width: 18, height: 18).background(Circle().fill(Color.primary.opacity(0.08)))
         }
     }
 
@@ -584,7 +584,7 @@ struct SequenceRunSheet: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!run.canStart)
             case .running, .waiting:
-                Text("Every command goes into the Command log under “\(run.sequence.name)”.").font(.caption).foregroundStyle(.secondary)
+                Text("Every command goes into the Command log under “\(run.sequence.name)”.").font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
                 Button("Stop") { run.stop() }
             case .finished, .stopped:
@@ -661,7 +661,7 @@ struct QuickRunPalette: View {
                     .font(.title3)
                     .focused($focused)
                     .onSubmit { activate(results, preview: false) }
-                Text("esc").font(.caption).foregroundStyle(.secondary)
+                Text("esc").font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(14)
             Divider()
@@ -680,9 +680,9 @@ struct QuickRunPalette: View {
             .frame(height: 300)
             Divider()
             HStack(spacing: 16) {
-                Text("↩ Run").font(.caption)
-                Text("⌘↩ Preview commands first").font(.caption)
-                Text("↑↓ Choose").font(.caption)
+                Text("↩ Run").font(.subheadline)
+                Text("⌘↩ Preview commands first").font(.subheadline)
+                Text("↑↓ Choose").font(.subheadline)
                 Spacer()
             }
             .foregroundStyle(.secondary)
@@ -709,7 +709,7 @@ struct QuickRunPalette: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(isHighlighted ? Color.accentColor : Color.primary.opacity(0.06)))
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.title).fontWeight(.semibold)
-                Text(entry.subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(entry.subtitle).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
         }

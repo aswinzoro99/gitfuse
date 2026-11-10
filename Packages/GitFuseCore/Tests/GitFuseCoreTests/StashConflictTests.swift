@@ -39,6 +39,7 @@ import Testing
         #expect(file.conflicts[1].base == "b\n")
         #expect(file.resolved([0: .ours]) == nil)
         #expect(file.resolved([0: .theirs, 1: .both]) == "keep\ntheirs\nmiddle\na\nc\nend")
+        #expect(file.resolved([0: .custom("mine and theirs"), 1: .ours]) == "keep\nmine and theirs\nmiddle\na\nend")
         #expect(ConflictFile.parse("<<<<<<< HEAD\nno end\n") == nil)
         let crlf = try #require(ConflictFile.parse("x\r\n<<<<<<< HEAD\r\no\r\n=======\r\nt\r\n>>>>>>> b\r\ny\r\n"))
         #expect(crlf.resolved([0: .ours]) == "x\r\no\r\ny\r\n")

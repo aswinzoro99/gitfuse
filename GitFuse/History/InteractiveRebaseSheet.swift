@@ -34,7 +34,7 @@ struct InteractiveRebaseSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Edit \(range.items.count) commit\(range.items.count == 1 ? "" : "s") on \(branch) · \(session.repositoryName(repository))")
                     .font(.headline)
-                Text("None of these is pushed, so they can be changed. Newest at the top; squash and fixup combine a commit into the one below it. Drag to reorder. GitFuse saves an undo point first.")
+                Text("Not pushed yet, so they can be changed. Newest at the top: Squash ↓ and Fixup ↓ merge into the commit below. Drag to reorder.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(16)
@@ -106,7 +106,7 @@ struct InteractiveRebaseSheet: View {
                             .foregroundStyle(item.newMessage != nil ? Color.accentColor : .secondary)
                     }
                 }
-                .font(.caption)
+                .font(.subheadline)
                 .lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -166,7 +166,7 @@ struct InteractiveRebaseSheet: View {
                         if head.newMessage != nil {
                             Button("Use the Original") { setMessage(nil, for: head.id) }
                                 .buttonStyle(.link)
-                                .font(.caption)
+                                .font(.subheadline)
                         }
                     }
                     TextEditor(text: Binding(get: { InteractiveRebase.resultingMessage(of: head, in: items) },
@@ -222,7 +222,7 @@ struct InteractiveRebaseSheet: View {
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
-            .font(.caption)
+            .font(.subheadline)
             .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("Reset List") { setUp(applyPreset: false) }
@@ -261,7 +261,7 @@ struct InteractiveRebaseSheet: View {
                                                           branch: session.status?.statuses[repository]?.branch, folder: folder)
             var notes = ["If git stops on a conflict, resolve it in Changes, then Continue the rebase there (or Abort to go back to how it was)."]
             if !(session.graph?[repository]?.children.isEmpty ?? true) {
-                notes.append("Submodules stay where they are. If this changes the commits they're recorded at, use Sync Submodules (⌃⌘J) afterwards.")
+                notes.append("Submodules stay where they are. If this changes the commits they're recorded at, use Update Submodules (⌃⌘J) afterwards.")
             }
             let model = ActionPlan(plan: plan, summary: InteractiveRebase.summary(items, original: range.items)
                                        + ". The commits get new hashes; none of them is pushed, so nobody else has them.",
