@@ -309,8 +309,11 @@ private struct ChangeRowView: View {
         }
     }
 
+    /// "packages/payments  1 new commit" and the newest commit's message: what the parent would start using.
     private func pointerContent(submodule: String, report: PointerReport) -> some View {
-        HStack(spacing: 7) {
+        let move = PointerMove(report: report, submodule: submodule)
+        let summary = move.summary == "no change" && report.staged != nil ? "staged" : move.summary
+        return HStack(spacing: 7) {
             Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.blue)
@@ -319,14 +322,13 @@ private struct ChangeRowView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(row.id.path).fontWeight(.semibold)
-                    Text(movement(report))
+                    Text(summary)
                         .font(.callout)
                         .lineLimit(1)
                         .fixedSize()
-                        .foregroundStyle(report.commitsBehind > 0 ? .red
-                            : report.commitsAhead > 0 || report.staged != nil ? .green : .secondary)
+                        .foregroundStyle(move.tint)
                 }
-                if let subject = (report.aheadCommits.first ?? report.behindCommits.first)?.subject {
+                if let subject = (move.added.first ?? move.removed.first)?.subject {
                     Text(subject)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -334,23 +336,6 @@ private struct ChangeRowView: View {
                 }
             }
             Spacer(minLength: 4)
-            PointerHealthLabel(health: report.health,
-                               explanation: session.status?.explanation(for: submodule, rootName: session.name)?.text)
-                .font(.subheadline)
-                .fixedSize()
-        }
-    }
-
-    private func movement(_ report: PointerReport) -> String {
-        func commits(_ count: Int) -> String { count == 1 ? "1 commit" : "\(count) commits" }
-        switch (report.commitsAhead, report.commitsBehind) {
-        case (0, 0):
-            if report.unknownReasons.contains(.recordedCommitMissing) { return "commit not fetched" }
-            if !report.unknownReasons.isEmpty { return "can't compare" }
-            return report.staged != nil ? "staged" : "changed"
-        case (let ahead, 0): return "+\(commits(ahead))"
-        case (0, let behind): return "−\(commits(behind))"
-        case (let ahead, let behind): return "+\(ahead) −\(behind)"
         }
     }
 }

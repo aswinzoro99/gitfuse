@@ -2,23 +2,27 @@ import GitFuseCore
 import SwiftUI
 
 /// The repo tree (board 1, left column): "All repos", then the root with its submodules nested at every depth.
-/// Each row shows the changed-file count, branch (or a Detached chip), ↑↓ against the upstream, and pointer health.
+/// One line per repository, like VS Code's repository list: name, branch, ↑↓ only when there's something to push or
+/// pull, and the changed-file count. Anything else appears only when something is wrong (detached with changes,
+/// not initialized, status unreadable); how a submodule's commit moved shows on its change, not here.
 struct RepoSidebar: View {
     @Bindable var session: ProjectSession
     @State private var collapsed: Set<String> = []
 
     var body: some View {
-        List(selection: $session.selection) {
-            Section("Repositories") {
-                AllReposRow(session: session)
-                    .tag(SidebarSelection.all)
-                if session.graph != nil {
-                    RepoTreeNode(path: "", session: session, collapsed: $collapsed)
+        // The status line sits below the list, not over it, so rows never scroll under its text.
+        VStack(spacing: 0) {
+            List(selection: $session.selection) {
+                Section("Repositories") {
+                    AllReposRow(session: session)
+                        .tag(SidebarSelection.all)
+                    if session.graph != nil {
+                        RepoTreeNode(path: "", session: session, collapsed: $collapsed)
+                    }
                 }
             }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+            .listStyle(.sidebar)
+            Divider()
             SidebarFooter(session: session)
         }
         .navigationSplitViewColumnWidth(min: 250, ideal: 300, max: 420)
@@ -90,88 +94,60 @@ private struct RepoRow: View {
     var body: some View {
         let snapshot = session.status
         let status = snapshot?.statuses[node.path]
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                Image(systemName: node.isInitialized ? "folder" : "folder.badge.questionmark")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
-                Text(node.isRoot ? session.name : node.pathInParent)
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 4)
-                if session.settings.isLeftAlone(node.path) {
-                    Image(systemName: "pause.circle")
-                        .foregroundStyle(.secondary)
-                        .help("Left alone in Project Settings: GitFuse shows it but never fetches, pulls, commits or pushes it.")
-                        .accessibilityLabel("Left alone")
-                }
-                if let status, status.changedPaths > 0 {
-                    CountBadge(count: status.changedPaths, tint: status.conflicted > 0 ? .red : .secondary)
-                        .help(changesHelp(status))
-                }
-            }
-            detailLine(snapshot: snapshot, status: status)
+        HStack(spacing: 6) {
+            Image(systemName: node.isInitialized ? "folder" : "folder.badge.questionmark")
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+            Text(node.isRoot ? session.name : node.pathInParent)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
+            state(snapshot: snapshot, status: status)
                 .font(.subheadline)
-                .padding(.leading, 21)
+            Spacer(minLength: 4)
+            if session.settings.isLeftAlone(node.path) {
+                Image(systemName: "pause.circle")
+                    .foregroundStyle(.secondary)
+                    .help("Left alone in Project Settings: GitFuse shows it but never fetches, pulls, commits or pushes it.")
+                    .accessibilityLabel("Left alone")
+            }
+            if let status, status.changedPaths > 0 {
+                CountBadge(count: status.changedPaths, tint: status.conflicted > 0 ? .red : .secondary)
+                    .help(changesHelp(status))
+            }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
 
+    /// Branch and ↑↓ normally; otherwise the one thing that's wrong.
     @ViewBuilder
-    private func detailLine(snapshot: ProjectStatusSnapshot?, status: RepoStatus?) -> some View {
+    private func state(snapshot: ProjectStatusSnapshot?, status: RepoStatus?) -> some View {
         if !node.isInitialized {
-            Label("not initialized", systemImage: "circle.dashed")
-                .labelStyle(TightLabelStyle())
+            Text("not initialized")
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
                 .help("Never initialized, so GitFuse can't look inside. Select it to see the command that initializes it.")
         } else if let failure = snapshot?.failures[node.path] {
             Label("can't read status", systemImage: "xmark.octagon")
                 .labelStyle(TightLabelStyle())
                 .foregroundStyle(.red)
+                .lineLimit(1)
                 .help("git said: \(failure)")
         } else if let status {
-            HStack(spacing: 6) {
-                if status.isDetached {
-                    DetachedChip(commit: status.headCommit)
-                        .fixedSize()
-                } else {
-                    Label(status.branch ?? "", systemImage: "arrow.triangle.branch")
-                        .labelStyle(TightLabelStyle())
+            if status.isDetached {
+                DetachedChip(commit: status.headCommit, hasChanges: status.changedPaths > 0, compact: true)
+                    .fixedSize()
+            } else {
+                if let branch = status.branch {
+                    Text(branch)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .layoutPriority(-1)
+                        .help("Branch \(branch)")
                 }
-                if !status.isDetached {
-                    AheadBehindLabel(status: status)  // a detached HEAD has nothing to compare with
-                }
-                Spacer(minLength: 4)
-                trailing(snapshot: snapshot)
-            }
-        } else {
-            Text("Reading status…")
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder
-    private func trailing(snapshot: ProjectStatusSnapshot?) -> some View {
-        if let snapshot {
-            if node.isRoot {
-                let toRecord = snapshot.childrenToRecord(of: "")
-                if !toRecord.isEmpty {
-                    Label("\(toRecord.count) with new commits", systemImage: "arrow.up.circle")
-                        .labelStyle(TightLabelStyle())
-                        .foregroundStyle(.orange)
-                        .fixedSize()
-                        .help("\(toRecord.joined(separator: ", ")) \(toRecord.count == 1 ? "has" : "have") commits "
-                            + "\(session.name) doesn't record yet.")
-                }
-            } else if let report = snapshot.pointers[node.path] {
-                PointerHealthLabel(health: report.health,
-                                   explanation: snapshot.explanation(for: node.path, rootName: session.name)?.text)
+                AheadBehindLabel(status: status, hidesZero: true)
                     .fixedSize()
             }
         }
@@ -187,74 +163,24 @@ private struct RepoRow: View {
     }
 }
 
-/// Pointer-health legend and "Fetched 10:31 · git 2.54" (board 1, bottom of the sidebar).
+/// "Fetched 10:31 · status 10:42 · git 2.54" (board 1, bottom of the sidebar).
 private struct SidebarFooter: View {
     let session: ProjectSession
     @Environment(AppModel.self) private var appModel
-    @AppStorage("showsPointerLegend") private var showsLegend = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let graph = session.graph, !graph.submodules.isEmpty {
-                legend
+        HStack(spacing: 6) {
+            if session.status?.isRefreshing == true {
+                ProgressView().controlSize(.mini)
             }
-            HStack(spacing: 6) {
-                if session.status?.isRefreshing == true {
-                    ProgressView().controlSize(.mini)
-                }
-                Text(statusLine)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            Text(statusLine)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-    }
-
-    private var legend: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Button {
-                withAnimation(.snappy(duration: 0.2)) { showsLegend.toggle() }
-            } label: {
-                HStack(spacing: 4) {
-                    Text("Submodule status")
-                        .font(.subheadline.weight(.semibold))
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.bold))
-                        .rotationEffect(.degrees(showsLegend ? 90 : 0))
-                    Spacer()
-                }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(showsLegend ? "Hide submodule status legend" : "Show submodule status legend")
-            if showsLegend {
-                ForEach(legendStates, id: \.self) { health in
-                    Label {
-                        // No fixedSize here: under the window's zero-width minimum-size pass it would wrap letter
-                        // by letter and force the whole window thousands of points tall.
-                        Text(PointerExplanation.legend(health))
-                            .lineLimit(2)
-                    } icon: {
-                        Image(systemName: health.symbol)
-                            .foregroundStyle(health.level.color)
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
-    }
-
-    /// The three from the design, plus any other state currently in the tree.
-    private var legendStates: [PointerHealth] {
-        let present = Set(session.status?.pointers.values.map(\.health) ?? [])
-        let base: Set<PointerHealth> = [.inSync, .submoduleAhead, .pointerUnpushed]
-        return PointerHealth.allCases.filter { base.contains($0) || present.contains($0) }
+        .padding(.vertical, 8)
     }
 
     private var statusLine: String {

@@ -43,6 +43,14 @@ struct PushReviewSheet: View {
                                                action: ActionContext(.background("Review the push"), recorder: session.log))
             repos = loaded
             if let first = loaded.first(where: { !$0.files.isEmpty }) { selection = FileID(repository: first.id, index: 0) }
+            #if DEBUG
+            // GITFUSE_DEBUG_PUSH_SUBMODULE=1: selects the first submodule in the review.
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_PUSH_SUBMODULE"] != nil,
+               let repo = loaded.first(where: { $0.files.contains(where: \.isGitlink) }),
+               let index = repo.files.firstIndex(where: \.isGitlink) {
+                selection = FileID(repository: repo.id, index: index)
+            }
+            #endif
         }
     }
 
@@ -131,7 +139,16 @@ struct PushReviewSheet: View {
 
     @ViewBuilder
     private func diff(_ repos: [PushReview.Repo]) -> some View {
-        if let selection, let repo = repos.first(where: { $0.id == selection.repository }), selection.index < repo.files.count {
+        if let selection, let repo = repos.first(where: { $0.id == selection.repository }), selection.index < repo.files.count,
+           repo.files[selection.index].isGitlink {
+            // A submodule: the commits this push makes the parent use, not two hashes.
+            let file = repo.files[selection.index]
+            let path = file.newPath ?? file.oldPath ?? ""
+            let commits = file.gitlinkCommits
+            PushPointerView(session: session, submodule: repo.id.isEmpty ? path : repo.id + "/" + path, title: path,
+                            parentName: repo.id.isEmpty ? session.name : repo.id, from: commits.from, to: commits.to)
+                .id("\(repo.id)/\(selection.index)")
+        } else if let selection, let repo = repos.first(where: { $0.id == selection.repository }), selection.index < repo.files.count {
             let file = repo.files[selection.index]
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(repo.id.isEmpty ? session.name : repo.id) · \(file.newPath ?? file.oldPath ?? "")")
@@ -167,5 +184,35 @@ struct PushReviewSheet: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
+    }
+}
+
+/// A submodule in the push review: what the parent will use after the push, as commits.
+private struct PushPointerView: View {
+    let session: ProjectSession
+    let submodule: String
+    let title: String
+    let parentName: String
+    let from: String?
+    let to: String?
+    @State private var move: PointerMove?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let move {
+                PointerMoveHeader(session: session, move: move, title: title, parentName: parentName, context: .push) {
+                    EmptyView()
+                }
+                Divider()
+                PointerCommitsView(session: session, move: move)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task {
+            guard let runner = session.appModelRunner else { return }
+            move = await PointerMoveLoader.load(submodule: submodule, from: from, to: to, root: session.root, runner: runner,
+                                                action: ActionContext(.background("Read \(title)'s commits"), recorder: session.log))
+        }
     }
 }

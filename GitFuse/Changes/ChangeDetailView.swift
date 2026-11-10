@@ -310,6 +310,8 @@ private struct FileDiffView: View {
 
 // MARK: - A pointer
 
+/// A submodule whose checkout isn't the commit its parent uses: what the move brings, as commits, and each commit's
+/// files and diff (VS Code shows only the two hashes here).
 private struct PointerChangeView: View {
     let session: ProjectSession
     let row: ChangeRow
@@ -318,81 +320,23 @@ private struct PointerChangeView: View {
 
     var body: some View {
         let parentName = row.id.repository.isEmpty ? session.name : row.id.repository
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(row.id.path) · submodule")
-                            .font(.title3.weight(.semibold))
-                        Text("in \(parentName): which commit of \(submodule) the parent records")
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(row.checkState == .checked ? "Unstage Submodule" : "Stage Submodule") {
-                        session.setStaged([row], staged: row.checkState != .checked)
-                    }
-                    .disabled(!row.canToggle)
-                    Button("Open \(row.id.path)") { session.selection = .repository(submodule) }
+        let move = PointerMove(report: report, submodule: submodule)
+        let staged = row.checkState == .checked
+        VStack(spacing: 0) {
+            PointerMoveHeader(session: session, move: move, title: row.id.path, parentName: parentName, context: .workingTree) {
+                Button(staged ? "Unstage" : "Stage") {
+                    session.setStaged([row], staged: !staged)
                 }
-                PointerHealthLabel(health: report.health).font(.headline)
-                if let explanation = session.status?.explanation(for: submodule, rootName: session.name) {
-                    ForEach(Array(explanation.sentences.enumerated()), id: \.offset) { _, sentence in
-                        Text(sentence).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                stagingLine(parentName: parentName)
-                if !report.aheadCommits.isEmpty {
-                    commitList(report.commitsAhead == 1 ? "Recording it adds 1 commit" : "Recording it adds \(report.commitsAhead) commits",
-                               report.aheadCommits, total: report.commitsAhead, tint: .green)
-                }
-                if !report.behindCommits.isEmpty {
-                    commitList(report.commitsBehind == 1 ? "Recording it would drop 1 commit"
-                               : "Recording it would drop \(report.commitsBehind) commits",
-                               report.behindCommits, total: report.commitsBehind, tint: .red)
-                }
+                .disabled(!row.canToggle)
+                .help(staged ? "Keep \(parentName) on \(move.from.map { String($0.prefix(7)) } ?? "its current commit")"
+                      : "The next commit of \(parentName) will use \(move.to.map { String($0.prefix(7)) } ?? "this checkout")")
+                Button("Open \(row.id.path)") { session.selection = .repository(submodule) }
             }
-            .padding(22)
-            .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Divider()
+            PointerCommitsView(session: session, move: move)
+                .id(submodule)
         }
         .background(Color(nsColor: .textBackgroundColor))
-    }
-
-    private func stagingLine(parentName: String) -> some View {
-        let short = { (commit: String?) in commit.map { String($0.prefix(7)) } ?? "–" }
-        return Text(row.checkState == .checked
-                    ? "Staged: the next commit of \(parentName) records \(short(report.checkedOut)) (now \(short(report.recorded)))."
-                    : "Recorded: \(short(report.recorded)) · checked out: \(short(report.checkedOut)).")
-            .font(.callout.monospaced())
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
-    }
-
-    private func commitList(_ title: String, _ commits: [CommitSummary], total: Int, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(commits) { commit in
-                    HStack(spacing: 10) {
-                        Text(commit.shortHash).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                        Text(commit.subject).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text("\(commit.author) · \(commit.date.formatted(.relative(presentation: .named)))")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, 10)
-                    Divider()
-                }
-                if total > commits.count {
-                    Text("and \(total - commits.count) more").font(.subheadline).foregroundStyle(.secondary).padding(10)
-                }
-            }
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.035)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.separator))
-        }
     }
 }
 

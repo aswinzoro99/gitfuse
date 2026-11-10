@@ -16,6 +16,14 @@ public struct HistoryCommit: Identifiable, Hashable, Sendable {
     public var isMerge: Bool { parents.count > 1 }
 }
 
+extension HistoryCommit {
+    /// A commit known only from a summary (no parents, email or refs): enough to load and show its changes.
+    public init(_ summary: CommitSummary) {
+        self.init(hash: summary.hash, parents: [], author: summary.author, email: "", date: summary.date,
+                  subject: summary.subject, refs: [])
+    }
+}
+
 public struct HistoryRef: Hashable, Sendable {
     public enum Kind: Hashable, Sendable { case head, branch, remote, tag }
     public var name: String
@@ -190,30 +198,16 @@ public enum HistoryLoader {
         var bumps: [PointerBump] = []
         for file in files where file.isGitlink {
             guard let path = file.newPath ?? file.oldPath else { continue }
-            let old = file.hunks.flatMap(\.lines).first { $0.kind == .removed }.flatMap { gitlinkCommit($0.text) }
-            let new = file.hunks.flatMap(\.lines).first { $0.kind == .added }.flatMap { gitlinkCommit($0.text) }
+            let commits = file.gitlinkCommits
             let submodule = repository.isEmpty ? path : repository + "/" + path
-            var bump = PointerBump(path: path, submodule: submodule, from: old, to: new)
-            if let old, let new, FileManager.default.fileExists(atPath: root.appending(path: submodule).appending(path: ".git").path) {
-                if case .success(let added) = await CommitSummaryLoader.load("\(old)..\(new)", in: submodule, root: root,
-                                                                             runner: runner, action: action) {
-                    bump.added = added.commits
-                }
-                if case .success(let removed) = await CommitSummaryLoader.load("\(new)..\(old)", in: submodule, root: root,
-                                                                               runner: runner, action: action) {
-                    bump.removed = removed.commits
-                }
-            }
-            bumps.append(bump)
+            let move = await PointerMoveLoader.load(submodule: submodule, from: commits.from, to: commits.to, root: root,
+                                                    runner: runner, action: action)
+            bumps.append(PointerBump(path: path, move: move))
         }
         return .success(CommitDetails(commit: commit, message: body, files: files.filter { !$0.isGitlink }, pointerBumps: bumps,
                                       isTooLarge: tooLarge))
     }
 
-    private static func gitlinkCommit(_ text: String) -> String? {
-        guard text.hasPrefix("Subproject commit ") else { return nil }
-        return String(text.dropFirst("Subproject commit ".count).prefix(40))
-    }
 }
 
 /// See `HistoryLoader.marks`.
@@ -231,18 +225,22 @@ public struct HistoryMarks: Hashable, Sendable {
     }
 }
 
-/// A submodule pointer that moved in a commit, as commit summaries.
+/// A submodule whose commit moved in a commit of its parent.
 public struct PointerBump: Hashable, Sendable, Identifiable {
     /// Path in the repository the commit belongs to.
     public var path: String
+    public var move: PointerMove
     /// Path from the project root.
-    public var submodule: String
-    public var from: String?
-    public var to: String?
-    public var added: [CommitSummary] = []
+    public var submodule: String { move.submodule }
+    public var added: [CommitSummary] { move.added }
     /// Non-empty when the pointer moved backwards (commits it no longer includes).
-    public var removed: [CommitSummary] = []
+    public var removed: [CommitSummary] { move.removed }
     public var id: String { path }
+
+    public init(path: String, move: PointerMove) {
+        self.path = path
+        self.move = move
+    }
 }
 
 public struct CommitDetails: Sendable {
@@ -256,6 +254,19 @@ public struct CommitDetails: Sendable {
 extension FileDiff {
     /// A submodule pointer change (mode 160000).
     public var isGitlink: Bool { oldMode == "160000" || newMode == "160000" || indexMode == "160000" }
+
+    /// A gitlink's commits before and after, from the patch's "Subproject commit <hash>" lines (nil = none on that
+    /// side: the submodule was added or removed).
+    public var gitlinkCommits: (from: String?, to: String?) {
+        func commit(_ kind: DiffLine.Kind) -> String? {
+            let prefix = "Subproject commit "
+            guard let text = hunks.lazy.flatMap(\.lines).first(where: { $0.kind == kind })?.text, text.hasPrefix(prefix) else {
+                return nil
+            }
+            return String(text.dropFirst(prefix.count).prefix(40))
+        }
+        return (commit(.removed), commit(.added))
+    }
 }
 
 // MARK: - Graph

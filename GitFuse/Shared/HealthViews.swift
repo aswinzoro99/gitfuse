@@ -59,24 +59,49 @@ struct PointerHealthLabel: View {
 struct HeadlineBadge: View {
     let headline: ProjectHealthSummary.Headline
     var dimmed = false
+    /// `.increased` on a selected list row: the badge turns white (as Mail's do), since red or amber on the accent
+    /// colour can't be read. The icon still tells the level.
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
+        let onSelection = prominence == .increased
         Label(headline.text, systemImage: headline.level.symbol)
             .labelStyle(TightLabelStyle())
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(headline.level.color)
+            .foregroundStyle(onSelection ? Color.white : headline.level.color)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Capsule().fill(headline.level.color.opacity(0.14)))
-            .opacity(dimmed ? 0.75 : 1)
+            .background(Capsule().fill(onSelection ? Color.white.opacity(0.2) : headline.level.color.opacity(0.14)))
+            .opacity(dimmed && !onSelection ? 0.75 : 1)
     }
 }
 
 /// "↑1 ↓0" against the upstream; "↑– ↓–" without one.
 struct AheadBehindLabel: View {
     let status: RepoStatus
+    /// Only the non-zero counts, and nothing when in step or without an upstream (as VS Code's repository list).
+    var hidesZero = false
 
     var body: some View {
+        if hidesZero {
+            let ahead = status.ahead ?? 0
+            let behind = status.behind ?? 0
+            if ahead > 0 || behind > 0 {
+                HStack(spacing: 3) {
+                    if ahead > 0 { Text("↑\(ahead)") }
+                    if behind > 0 { Text("↓\(behind)") }
+                }
+                .foregroundStyle(.blue)
+                .monospacedDigit()
+                .help(help)
+                .accessibilityLabel(help)
+            }
+        } else {
+            counts
+        }
+    }
+
+    private var counts: some View {
         HStack(spacing: 3) {
             Text("↑\(status.ahead.map(String.init) ?? "–")")
                 .foregroundStyle((status.ahead ?? 0) > 0 ? AnyShapeStyle(.blue) : AnyShapeStyle(.secondary))
@@ -102,17 +127,37 @@ struct AheadBehindLabel: View {
 /// Red "⚠ Detached · a1b2c3d" chip.
 struct DetachedChip: View {
     let commit: String?
+    /// The repository has uncommitted changes, so a commit here may be next: worth a warning. Without changes a
+    /// detached HEAD is just how `git submodule update` leaves a submodule, so it stays quiet.
+    var hasChanges = true
+    /// Just "Detached" (the commit in the tooltip), where the row is narrow.
+    var compact = false
 
     var body: some View {
-        Label("Detached · \(commit.map { String($0.prefix(7)) } ?? "?")", systemImage: "exclamationmark.triangle.fill")
-            .labelStyle(TightLabelStyle())
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.red)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.red.opacity(0.13)))
-            .help("No branch is checked out. A commit made here belongs to no branch and can be lost. "
-                + "Checkout a branch before committing.")
+        let short = commit.map { String($0.prefix(7)) } ?? "?"
+        if hasChanges, compact {
+            Label("detached", systemImage: "exclamationmark.triangle.fill")
+                .labelStyle(TightLabelStyle())
+                .foregroundStyle(.orange)
+                .help("No branch is checked out (at \(short)), and there are changes here. A commit made now belongs to no "
+                    + "branch and can be lost. Checkout a branch before committing.")
+        } else if hasChanges {
+            Label("Detached · \(short)", systemImage: "exclamationmark.triangle.fill")
+                .labelStyle(TightLabelStyle())
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.orange.opacity(0.13)))
+                .help("No branch is checked out (at \(short)). A commit made here belongs to no branch and can be lost. "
+                    + "Checkout a branch before committing.")
+        } else {
+            Text(compact ? "detached" : "detached · \(short)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .help("No branch is checked out (at \(short)): normal right after git submodule update. "
+                    + "Checkout a branch before you commit here.")
+        }
     }
 }
 

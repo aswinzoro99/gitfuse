@@ -654,6 +654,8 @@ struct CommitDetailView: View {
     @State private var details: CommitDetails?
     @State private var error: String?
     @State private var selectedFile: Int?
+    /// A moved submodule opened from the header: its commits, files and diffs.
+    @State private var shownBump: PointerBump?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -673,6 +675,9 @@ struct CommitDetailView: View {
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
+        .sheet(item: $shownBump) { bump in
+            PointerMoveSheet(session: session, bump: bump, parentName: repository.isEmpty ? session.name : repository)
+        }
         .task {
             guard let runner = session.appModelRunner else { return }
             let result = await HistoryLoader.details(of: commit, repository: repository, root: session.root, runner: runner,
@@ -681,6 +686,10 @@ struct CommitDetailView: View {
             case .success(let loaded):
                 details = loaded
                 selectedFile = loaded.files.isEmpty ? nil : 0
+                #if DEBUG
+                // GITFUSE_DEBUG_HISTORY_POINTER=1: opens the first moved submodule's commits.
+                if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_HISTORY_POINTER"] != nil { shownBump = loaded.pointerBumps.first }
+                #endif
             case .failure(let failure):
                 error = failure.message
             }
@@ -701,7 +710,7 @@ struct CommitDetailView: View {
                 .help("Copy the full hash")
             }
             HStack(spacing: 6) {
-                Text("\(commit.author) <\(commit.email)>")
+                Text(commit.email.isEmpty ? commit.author : "\(commit.author) <\(commit.email)>")
                 Text("·")
                 Text(commit.date.formatted(date: .abbreviated, time: .shortened))
                 if commit.isMerge { Text("· merge of \(commit.parents.count) parents") }
@@ -725,25 +734,26 @@ struct CommitDetailView: View {
         .padding(14)
     }
 
+    /// "packages/payments  1 new commit · Retry failed UPI payments once  ›": opens the commits and their changes.
     private func pointerBump(_ bump: PointerBump) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        Button {
+            shownBump = bump
+        } label: {
             HStack(spacing: 6) {
                 Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").foregroundStyle(.blue)
                 Text(bump.path).fontWeight(.semibold)
-                if !bump.added.isEmpty { Text("+\(bump.added.count) commit\(bump.added.count == 1 ? "" : "s")").foregroundStyle(.green) }
-                if !bump.removed.isEmpty {
-                    Text("−\(bump.removed.count) commit\(bump.removed.count == 1 ? "" : "s") (moved backwards)").foregroundStyle(.red)
+                Text(bump.move.summary).foregroundStyle(bump.move.tint).fixedSize()
+                if let subject = (bump.added.first ?? bump.removed.first)?.subject {
+                    Text("· \(subject)").foregroundStyle(.secondary).lineLimit(1)
                 }
-                if bump.added.isEmpty, bump.removed.isEmpty {
-                    Text("\(bump.from.map { String($0.prefix(7)) } ?? "new") → \(bump.to.map { String($0.prefix(7)) } ?? "removed")")
-                        .font(.callout.monospaced()).foregroundStyle(.secondary)
-                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
-            ForEach(bump.added.prefix(5)) { commit in
-                Text("· \(commit.subject)").font(.subheadline).foregroundStyle(.secondary).padding(.leading, 22)
-            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .font(.callout)
+        .help("Show \(bump.path)'s commits and their changes")
     }
 
     private func fileList(_ details: CommitDetails) -> some View {

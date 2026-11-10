@@ -218,10 +218,9 @@ import Testing
         #expect(explain(report).hasSuffix("android-app has bbbbbbb staged as libs/core's new commit (not committed yet)."))
     }
 
-    @Test func everyStateHasALabelAndLegend() {
+    @Test func everyStateHasALabel() {
         for health in PointerHealth.allCases {
             #expect(!PointerExplanation.label(health).isEmpty)
-            #expect(PointerExplanation.legend(health).contains("—"))
         }
     }
 }

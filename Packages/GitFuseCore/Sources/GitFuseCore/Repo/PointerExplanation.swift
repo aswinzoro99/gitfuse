@@ -28,19 +28,6 @@ public struct PointerExplanation: Sendable {
         }
     }
 
-    /// One line per state, for the legend.
-    public static func legend(_ health: PointerHealth) -> String {
-        switch health {
-        case .inSync: "Matches — at the commit its parent uses"
-        case .submoduleAhead: "Not in parent yet — new commits; commit the parent to use them"
-        case .checkoutBehind: "Behind parent — older than the commit its parent uses; Sync fixes it"
-        case .diverged: "Differs from parent — not the commit its parent uses; Sync or commit"
-        case .pointerUnpushed: "Commit not pushed — its parent uses a commit only this Mac has"
-        case .pointerBackwards: "Goes backwards — older than what the parent's remote uses"
-        case .unknown: "Can't tell — fetch to compare"
-        }
-    }
-
     /// A sentence or two per finding, most serious first.
     public var sentences: [String] {
         report.findings.flatMap(sentences(for:))
