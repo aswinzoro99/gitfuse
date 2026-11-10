@@ -46,15 +46,36 @@ private struct ProjectsHomeView: View {
     var isDropTargeted: Bool
     @Environment(AppModel.self) private var appModel
     @State private var showsSetupChecks = false
+    private static let sidebarWidth: CGFloat = 380
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: 380)
-                .background(Color(nsColor: .windowBackgroundColor))
-            Divider()
-            RecentProjectsPanel(isDropTargeted: isDropTargeted)
-                .background(Color(nsColor: .controlBackgroundColor))
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                sidebar
+                    .frame(width: Self.sidebarWidth)
+                Color.clear.frame(width: 1)
+                RecentProjectsPanel(isDropTargeted: isDropTargeted)
+            }
+            // One band across the bottom, so git's card and the window's options share a centre line and a margin.
+            HStack(spacing: 0) {
+                GitStatusCard { showsSetupChecks = true }
+                    .padding(.horizontal, WelcomeMetrics.sidebarInset)
+                    .padding(.bottom, WelcomeMetrics.sidebarInset)
+                    .frame(width: Self.sidebarWidth)
+                Color.clear.frame(width: 1)
+                WelcomeFooter()
+                    .padding(.horizontal, WelcomeMetrics.panelInset)
+                    .padding(.bottom, WelcomeMetrics.sidebarInset)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .background {
+            HStack(spacing: 0) {
+                Color(nsColor: .windowBackgroundColor).frame(width: Self.sidebarWidth)
+                Divider()
+                Color(nsColor: .controlBackgroundColor)
+            }
+            .ignoresSafeArea()
         }
         .frame(width: 1040, height: 640)
         .sheet(isPresented: $showsSetupChecks) { SetupChecksSheet() }
@@ -75,12 +96,21 @@ private struct ProjectsHomeView: View {
                                  shortcut: "⌘O") { appModel.presentOpenPanel() }
             }
             .padding(.top, 32)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, WelcomeMetrics.sidebarInset)
             Spacer()
-            GitStatusCard { showsSetupChecks = true }
-                .padding(20)
         }
     }
+}
+
+/// The shared grid of the welcome window (board 9): the sidebar's rows and git's card have the same edges, the same
+/// icon column and the same text column; the projects panel's header, drop zone and options share one inset.
+private enum WelcomeMetrics {
+    static let sidebarInset: CGFloat = 20
+    static let panelInset: CGFloat = 22
+    static let cardPadding: CGFloat = 12
+    static let cardCorner: CGFloat = 10
+    static let iconColumn: CGFloat = 30
+    static let iconSpacing: CGFloat = 12
 }
 
 private struct WelcomeActionRow: View {
@@ -93,9 +123,9 @@ private struct WelcomeActionRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: WelcomeMetrics.iconSpacing) {
                 Image(systemName: icon)
-                    .frame(width: 30, height: 30)
+                    .frame(width: WelcomeMetrics.iconColumn, height: WelcomeMetrics.iconColumn)
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).fontWeight(.semibold)
@@ -104,9 +134,10 @@ private struct WelcomeActionRow: View {
                 Spacer()
                 Text(shortcut).font(.callout).foregroundStyle(.secondary)
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(isHovering ? Color.primary.opacity(0.07) : .clear))
+            .padding(WelcomeMetrics.cardPadding)
+            // Always drawn (as on board 9), so the row's edges line up with git's card below.
+            .background(RoundedRectangle(cornerRadius: WelcomeMetrics.cardCorner, style: .continuous)
+                .fill(Color.primary.opacity(isHovering ? 0.09 : 0.05)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -120,14 +151,19 @@ private struct GitStatusCard: View {
     @Environment(AppModel.self) private var appModel
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(spacing: WelcomeMetrics.iconSpacing) {
             switch appModel.gitState {
             case .locating:
                 ProgressView().controlSize(.small)
+                    .frame(width: WelcomeMetrics.iconColumn)
                 Text("Looking for git…").foregroundStyle(.secondary)
                 Spacer()
             case .ready(let runner):
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("git found")
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.green)
+                    .frame(width: WelcomeMetrics.iconColumn)
+                    .accessibilityLabel("git found")
                 VStack(alignment: .leading, spacing: 2) {
                     Text("git \(runner.installation.version.description)").fontWeight(.semibold)
                     Text(FilePaths.abbreviatingHome(runner.installation.executable.path))
@@ -142,9 +178,26 @@ private struct GitStatusCard: View {
                 GitProblemView(error: error)
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+        .padding(WelcomeMetrics.cardPadding)
+        .background(RoundedRectangle(cornerRadius: WelcomeMetrics.cardCorner, style: .continuous)
+            .fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: WelcomeMetrics.cardCorner, style: .continuous).strokeBorder(.separator))
+    }
+}
+
+/// The window's options, in the bottom band (no divider, as on board 9).
+private struct WelcomeFooter: View {
+    @AppStorage(PreferenceKey.showWelcomeOnLaunch) private var showWelcomeOnLaunch = true
+
+    var body: some View {
+        HStack {
+            Toggle("Show this window when GitFuse opens", isOn: $showWelcomeOnLaunch)
+                .toggleStyle(.checkbox)
+            Spacer()
+            Text("↩ open · ⌥↩ open in new window")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -183,7 +236,6 @@ struct GitProblemView: View {
 private struct RecentProjectsPanel: View {
     var isDropTargeted: Bool
     @Environment(AppModel.self) private var appModel
-    @AppStorage(PreferenceKey.showWelcomeOnLaunch) private var showWelcomeOnLaunch = true
     @State private var filter = ""
     @State private var selection: ProjectID?
     @FocusState private var listFocused: Bool
@@ -196,23 +248,24 @@ private struct RecentProjectsPanel: View {
                 SearchField(text: $filter, prompt: "Filter projects")
                     .frame(width: 220)
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, WelcomeMetrics.panelInset)
             .padding(.top, 20)
             .padding(.bottom, 10)
 
             if appModel.recents.isEmpty {
+                // Centred in the panel (the VStack is leading-aligned, so it needs the full width too).
                 ContentUnavailableView {
                     Label("No projects yet", systemImage: "tray")
                 } description: {
                     Text("Open a repository, or drop its folder here.")
                 }
-                .frame(maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 list
             }
 
             FolderDropZone(isTargeted: isDropTargeted)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, WelcomeMetrics.panelInset)
                 .padding(.vertical, 12)
             if !appModel.opening.isEmpty {
                 HStack(spacing: 6) {
@@ -221,20 +274,9 @@ private struct RecentProjectsPanel: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 22)
+                .padding(.horizontal, WelcomeMetrics.panelInset)
                 .padding(.bottom, 8)
             }
-            Divider()
-            HStack {
-                Toggle("Show this window when GitFuse opens", isOn: $showWelcomeOnLaunch)
-                    .toggleStyle(.checkbox)
-                Spacer()
-                Text("↩ open · ⌥↩ open in new window")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 12)
         }
         .onAppear {
             selection = selection ?? appModel.recents.first?.id
@@ -262,6 +304,9 @@ private struct RecentProjectsPanel: View {
         }
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
+        // The inset style draws the selection 10 pt in; 12 more puts its edges on the panel's 22 pt inset (the filter
+        // field and the drop zone).
+        .padding(.horizontal, WelcomeMetrics.panelInset - 10)
         .focused($listFocused)
         .contextMenu(forSelectionType: ProjectID.self) { ids in
             if let project = appModel.recents.first(where: { ids.contains($0.id) }) {
@@ -356,6 +401,8 @@ private struct RecentProjectRow: View {
             }
         }
         .padding(.vertical, 5)
+        // The row's own inset is 6 pt; this puts the content 12 pt inside the selection, like the sidebar's cards.
+        .padding(.horizontal, WelcomeMetrics.cardPadding - 6)
         .opacity(missing ? 0.6 : 1)
         .help(missing ? "\(project.path) no longer exists. Double-click to locate it." : project.path)
     }
