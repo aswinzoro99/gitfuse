@@ -167,6 +167,9 @@ private struct AppCommands: Commands {
             Button("History") { mainMode = .history }
                 .keyboardShortcut("2", modifiers: [.command, .control])
                 .disabled(mainMode == nil)
+            Button("Stashes and Shelves") { mainMode = .stashes }
+                .keyboardShortcut("5", modifiers: [.command, .control])
+                .disabled(mainMode == nil)
             Button("Sequences") { mainMode = .sequences }
                 .keyboardShortcut("4", modifiers: [.command, .control])
                 .disabled(mainMode == nil)
@@ -222,6 +225,9 @@ private struct AppCommands: Commands {
             Button("Stash…") { session?.showsStash = true }
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 .disabled(session?.assessment == nil)
+            Button("Shelve Changes…") { if let session { session.requestShelve(session.visibleChangeRows) } }
+                .keyboardShortcut("s", modifiers: [.command, .option, .shift])
+                .disabled(!(session?.hasFileChanges ?? false))
             // Whatever the Changes list shows (filter and sidebar selection applied); always confirmed on a sheet.
             Button("Discard All Changes…") { session?.requestDiscardAll() }
                 .keyboardShortcut(.delete, modifiers: [.command, .option])

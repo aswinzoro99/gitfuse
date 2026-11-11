@@ -39,7 +39,7 @@ struct ProjectWindowRoot: View {
 
 /// What the main area shows.
 enum MainMode: String, CaseIterable, Identifiable {
-    case changes, history, branches, sequences
+    case changes, history, branches, sequences, stashes
 
     var id: String { rawValue }
 
@@ -49,12 +49,13 @@ enum MainMode: String, CaseIterable, Identifiable {
         case .history: "History"
         case .branches: "Branch Board"
         case .sequences: "Sequences"
+        case .stashes: "Stashes"
         }
     }
 
     /// The toolbar's tabs. Branches live in History's list and the toolbar's branch popup; the drag-and-drop board is
     /// in Branch › Branch Board.
-    static let toolbarModes: [MainMode] = [.changes, .history, .sequences]
+    static let toolbarModes: [MainMode] = [.changes, .history, .stashes, .sequences]
 }
 
 struct ProjectWindow: View {
@@ -77,6 +78,7 @@ struct ProjectWindow: View {
                         case .history: HistoryWorkspace(session: session)
                         case .branches: BranchesWorkspace(session: session)
                         case .sequences: SequencesWorkspace(session: session)
+                        case .stashes: StashWorkspace(session: session)
                         }
                     }
                     // Bottom right, clear of the commit box under the changes list.
@@ -139,7 +141,7 @@ struct ProjectWindow: View {
                     if mainMode == .branches { Text(MainMode.branches.title).tag(MainMode.branches) }
                 }
                 .pickerStyle(.segmented)
-                .help("Changes ⌃⌘1 · History ⌃⌘2 · Sequences ⌃⌘4 · Branch Board ⌃⌘3")
+                .help("Changes ⌃⌘1 · History ⌃⌘2 · Stashes and shelves ⌃⌘5 · Sequences ⌃⌘4")
             }
             ToolbarItemGroup(placement: .automatic) {
                 SyncToolbarButtons(session: session)
@@ -177,6 +179,9 @@ struct ProjectWindow: View {
         }
         .sheet(isPresented: $session.showsProjectSettings) {
             ProjectSettingsSheet(session: session) { session.showsProjectSettings = false }
+        }
+        .sheet(item: $session.shelveRequest) { request in
+            ShelveSheet(session: session, request: request) { session.shelveRequest = nil }
         }
         .sheet(isPresented: $session.showsStash) {
             StashSheet(session: session) { session.showsStash = false }

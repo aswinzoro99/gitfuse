@@ -60,6 +60,10 @@ final class ProjectSession: Identifiable {
     var actionPlan: ActionPlan?
     /// The Stash sheet is open.
     var showsStash = false
+    /// Shelve… is waiting for a name (shown as a sheet).
+    var shelveRequest: ShelveRequest?
+    /// Bumped when a stash or shelf was made, applied or removed, so the Stashes view reads them again.
+    var savedRevision = 0
     /// A sheet for a branch, tag or commit action (rename, new tag, reset, compare…), while it's open.
     var refSheet: RefSheet?
     /// The toolbar's branch popup is open.

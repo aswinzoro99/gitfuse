@@ -1393,3 +1393,59 @@ Code: `NoticeBanner` and `PassedChecks` replace three copies of the banner layou
 - One contextual toolbar button (Fetch → Pull ↓N → Push ↑N) instead of three, as GitHub Desktop has.
 - Selecting the first change automatically so a diff shows at once.
 - The overview's submodule line still uses short labels ("behind parent", "new commits").
+
+## Stashes and shelves, like Android Studio (2026-11-12)
+
+Owner: "implement stash and shelf features; I should be able to see and pop, apply stashes, shelves also like
+Android Studio." Stash existed as a sheet (create, and Apply / Pop / Drop by title only); there was no way to see what
+a stash holds, and no shelf.
+
+### Built
+- **Stashes view** (toolbar tab "Stashes", ⌃⌘5, View › Stashes and Shelves): every repository's stashes and the
+  project's shelves on the left; the selected one's files and each file's diff on the right (unified or side by
+  side). Stash: Apply… / Pop… / Drop…. Shelf: Unshelve… (bring back, then the shelf goes to the Trash) / Apply and
+  Keep… / Delete… (to the Trash) / Show Patch Files in Finder. Same actions on right-click. Follows stashes made in
+  the Terminal.
+- **Shelf** (`Shelf/Shelf.swift` in GitFuseCore): changes saved as patch files in
+  `~/Library/Application Support/GitFuse/shelves/<project>/<id>/` (`1.patch`… + `shelf.json`). One shelf can hold
+  any files from several repositories under one name, and it isn't tied to a branch or a repository's stash list.
+  git writes and applies every patch:
+  - Shelve, per repository: `git add -- <files>` → `git diff --cached --binary --no-renames --output=<patch> -- <files>`
+    → `git apply --reverse --index <patch>`. The last step removes exactly what the patch holds and fails as a whole
+    otherwise, so nothing outside the shelf can be lost and no destructive command is needed.
+  - Unshelve: `git apply <patch>` (working files, not staged, all or nothing). If it doesn't fit, the card offers
+    **Merge Instead…** (`git apply --3way`; conflicts are resolved in Changes).
+- **Shelve…**: right-click files or a repository's header in Changes, Repository › Shelve Changes… (⇧⌥⌘S, what the
+  list shows), or the Stashes view's button. A small sheet asks for the name (pre-filled from the commit box), then the
+  plan card shows the commands.
+- The Stash sheet (⌥⌘S) now only creates stashes; the list lives in the Stashes view.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| One tab or two | One "Stashes" tab with both (Android Studio's combined option) |
+| Where shelves live | GitFuse's Application Support folder, never in the repo (Android Studio uses `.idea/shelf`) |
+| What a shelf can hold | Changed and new files. Not submodule commits, not conflicted files |
+| After unshelving | Unshelve removes the shelf (to the Trash); Apply and Keep keeps it |
+| Unshelved changes | Not staged (as Android Studio); the 3-way merge stages what merges cleanly (git does) |
+| Reading a stash | `git diff <stash>^1 <stash>` + `git show <stash>^3` (new files). **Not** `git stash show --patch`: with `--src-prefix`/`--dst-prefix`, Apple Git 2.54 prints paths with stray bytes in front (seen 11 times in 40 runs) |
+
+### Verified
+- 226 core tests (4 new in `ShelfTests`: shelve some files incl. a staged+edited file, a new file, a deleted file with
+  a space in its path, while another edit stays; unshelve; refusal onto a changed file and the 3-way merge; a run
+  that stops keeps the repositories that finished; a stash's files). Xcode scheme green.
+- Test copies on the fixtures: shelved 5 files in 3 repositories and unshelved them (git status identical to before,
+  shelf gone); the view with a shelf and a stash; the playground's two stashes with their diffs.
+
+### Not verified
+- Real clicks: context menus, the name sheet, Delete's confirmation, Merge Instead….
+
+### Known issues / later
+- No "unstash as new branch" (`git stash branch`), no stashing only some files, no shelving single hunks.
+- A shelf's repository that no longer exists in the project makes Unshelve stop at that step.
+
+### Manual checklist
+1. Changes: select two files → right-click → Shelve 2 Changes… → name → Run. They leave the list.
+2. ⌃⌘5: the shelf with its files and diffs → Unshelve… → Run: the files are back, the shelf is gone.
+3. Stash… (⌥⌘S) a repository, then in Stashes: look at its files, Apply… (stash stays), Pop… (stash goes).
+4. Shelve on one branch, check out another, Unshelve there.
