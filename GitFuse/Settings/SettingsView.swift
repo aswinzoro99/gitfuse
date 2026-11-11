@@ -96,7 +96,7 @@ private struct GeneralSettings: View {
                     ForEach(ExternalTerminal.installed) { Text($0.name).tag($0.bundleIdentifier) }
                 }
             } footer: {
-                SectionNote("Project › Open in Terminal (⌥⌘T) opens the selected repository in this app. The built-in Terminal (⌃`) is separate. Settings live on this Mac only; GitFuse never writes settings into your repositories.")
+                SectionNote("Repository › Open in Terminal (⌥⌘T) opens the selected repository in this app. The built-in Terminal (⌃`) is separate. Settings live on this Mac only; GitFuse never writes settings into your repositories.")
             }
         }
     }

@@ -194,12 +194,12 @@ extension ProjectSession {
         return ChangeSections.build(status, rootName: name, selection: selection, filter: changesFilter).flatMap(\.rows)
     }
 
-    /// Whether any repository has changed files (enables Project › Discard All Changes…).
+    /// Whether any repository has changed files (enables Repository › Discard All Changes…).
     var hasFileChanges: Bool {
         status?.statuses.values.contains { !$0.changes.isEmpty } ?? false
     }
 
-    /// Discard All Changes… (Project menu, ⌥⌘⌫) or a group header's "Discard N Changes in …": asks to discard
+    /// Discard All Changes… (Repository menu, ⌥⌘⌫) or a group header's "Discard N Changes in …": asks to discard
     /// every file the list shows, or one group's. Pointer rows are skipped. The sheet says when the list was
     /// narrowed, so "all" can't be mistaken for more (or less) than it is. Beeps when there's nothing to discard.
     func requestDiscardAll(in section: ChangeSection? = nil) {

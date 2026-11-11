@@ -9,6 +9,8 @@ struct SyncSheet: View {
     let close: () -> Void
     @AppStorage(PreferenceKey.reviewBeforePush) private var reviewBeforePush = true
     @State private var showsReview = false
+    /// The review opened by itself once (it doesn't reopen after Back).
+    @State private var openedReview = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,6 +50,15 @@ struct SyncSheet: View {
             showsReview = true
         }
         #endif
+        // Checks all passed: go straight to the review, whose own button pushes (one click less). Back returns here,
+        // where the checks and the push order are. Anything to warn about stays on this sheet first.
+        .onChange(of: flow.phase == .review, initial: true) { _, isReview in
+            guard isReview, !openedReview, flow.kind == .push, reviewBeforePush,
+                  let draft = flow.draft, !draft.isEmpty, !draft.isBlocked, !draft.hasWarnings
+            else { return }
+            openedReview = true
+            showsReview = true
+        }
         .sheet(isPresented: $showsReview) {
             PushReviewSheet(flow: flow, session: session, push: {
                 showsReview = false
@@ -71,7 +82,8 @@ struct SyncSheet: View {
                     Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
-                if let draft = flow.draft, flow.phase == .review { badges(draft.checks) }
+                // Push only: elsewhere the lines below ("3 checks passed", "6 left as they are") say the same.
+                if let draft = flow.draft, flow.phase == .review, flow.kind == .push { badges(draft.checks) }
             }
             if let execution = flow.execution, flow.phase != .review {
                 ProgressSegments(flow: flow, plan: execution.plan)
@@ -349,28 +361,20 @@ private struct ChecksSection: View {
     let checks: [SyncCheck]
 
     var body: some View {
-        let problems = checks.filter { $0.level != .passed }
+        // A push warning is a decision (push anyway?), so it gets a card. Elsewhere a warning only says what's left
+        // as it is, which needs no decision: one line, listed on click.
+        let notes = flow.kind == .push ? [] : checks.filter { $0.level == .warning }
+        let problems = checks.filter { $0.level == .blocked || ($0.level == .warning && flow.kind == .push) }
         let passed = checks.filter { $0.level == .passed }
         VStack(alignment: .leading, spacing: 8) {
-            Text("Checks").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            if !problems.isEmpty { Text("Checks").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
             ForEach(problems) { check in
                 card(check)
             }
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)], spacing: 6) {
-                ForEach(passed) { check in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "checkmark.circle").foregroundStyle(.green)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(check.title).fontWeight(.semibold)
-                            Text(check.detail).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                    }
-                    .font(.callout)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-                }
+            PassedChecks(checks: notes.map { ($0.title, $0.detail) }, symbol: "exclamationmark.triangle.fill", tint: .orange) {
+                "\($0) left as they are"
             }
+            PassedChecks(checks: passed.map { ($0.title, $0.detail) })
         }
     }
 

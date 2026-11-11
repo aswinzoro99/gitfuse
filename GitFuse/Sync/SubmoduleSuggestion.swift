@@ -105,33 +105,22 @@ struct SubmoduleSuggestionBanner: View {
     @Bindable var session: ProjectSession
 
     var body: some View {
-        if let suggestion = SubmoduleSuggestion.current(session), suggestion != session.dismissedSuggestion {
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Image(systemName: suggestion.flowKind.symbol)
-                        .font(.title3)
-                        .foregroundStyle(Color.accentColor)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(suggestion.title).fontWeight(.semibold)
-                        Text(suggestion.detail)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-                    Spacer()
-                    Button("Not Now") { session.dismissedSuggestion = suggestion }
-                        .help("Hide this until something changes")
-                    Button(suggestion.button) { session.beginSync(suggestion.flowKind, scope: .some(nil)) }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(session.syncFlow != nil || session.commitFlow != nil)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Color.accentColor.opacity(0.08))
-                Divider()
+        if let suggestion = session.visibleSuggestion {
+            NoticeBanner(symbol: suggestion.flowKind.symbol, tint: .accentColor, title: suggestion.title, detail: suggestion.detail) {
+                Button("Not Now") { session.dismissedSuggestion = suggestion }
+                    .help("Hide this until something changes")
+                Button(suggestion.button) { session.beginSync(suggestion.flowKind, scope: .some(nil)) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(session.syncFlow != nil || session.commitFlow != nil)
             }
-            .accessibilityElement(children: .contain)
         }
+    }
+}
+
+extension ProjectSession {
+    /// The submodule suggestion to show (nil when there's none, or the owner hid it with Not Now).
+    var visibleSuggestion: SubmoduleSuggestion? {
+        guard let suggestion = SubmoduleSuggestion.current(self), suggestion != dismissedSuggestion else { return nil }
+        return suggestion
     }
 }

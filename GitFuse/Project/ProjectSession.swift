@@ -52,6 +52,8 @@ final class ProjectSession: Identifiable {
     @ObservationIgnored var prefillTask: Task<Void, Never>?
     /// The commit plan sheet, while it's open.
     var commitFlow: CommitFlow?
+    /// A commit is being prepared or is running without its sheet (the commit box shows a spinner).
+    var isCommitting = false
     /// The pull or push sheet, while it's open.
     var syncFlow: SyncFlow?
     /// A single action's plan card (branch actions, stash, conflicts, sequences, undo), while it's open.
@@ -210,6 +212,11 @@ final class ProjectSession: Identifiable {
             await work()
             pendingIndexWrites -= 1
         }
+    }
+
+    /// Waits for the stage/unstage actions queued so far.
+    func indexWritesFinished() async {
+        await lastIndexWrite?.value
     }
 
     /// Re-reads these repositories' status now (after GitFuse changed them), in the background.

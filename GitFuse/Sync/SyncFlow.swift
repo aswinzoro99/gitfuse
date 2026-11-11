@@ -192,6 +192,30 @@ final class SyncFlow: Identifiable {
             await session.offerUndo(undoPoint)
         }
         phase = result.succeeded ? .finished : .stopped
+        await closeIfClean()
+    }
+
+    /// A run that finished with nothing to report closes its sheet: a toast says what happened (with Undo when
+    /// there's something to undo), and every command is in the Command log. Warnings keep the sheet open to be read.
+    private func closeIfClean() async {
+        guard phase == .finished, let session, session.syncFlow === self, !(draft?.hasWarnings ?? false) else { return }
+        try? await Task.sleep(for: .milliseconds(900))
+        guard session.syncFlow === self, phase == .finished else { return }
+        session.syncFlow = nil
+        if session.undoOffer == nil, let plan = execution?.plan {
+            session.showNotice(doneTitle, commandLine: plan.steps.map(\.commandLine).joined(separator: "  &&  "))
+        }
+    }
+
+    private var doneTitle: String {
+        let stages = execution?.plan.stages.count ?? 0
+        return switch kind {
+        case .push: "Pushed \(stages == 1 ? "1 repository" : "\(stages) repositories")"
+        case .pull: "Pulled"
+        case .sync: "Submodules updated"
+        case .update: "Submodules updated to the latest remote commits"
+        case .setUp: "Submodules initialized"
+        }
     }
 
     /// Runs the rejected push's fix (rebase or merge, then the same push), then the rest of the original plan.
@@ -219,6 +243,7 @@ final class SyncFlow: Identifiable {
             await finish(execution, rest)
         } else {
             phase = .finished
+            await closeIfClean()
         }
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 import GitFuseCore
 import SwiftUI
 
-/// "Prefill" in the commit box (and Project › Prefill Commit Message): Gemini writes a message from what will be
+/// "Prefill" in the commit box (and Repository › Prefill Commit Message): Gemini writes a message from what will be
 /// committed, for the owner to edit before committing.
 ///
 /// 1. Reads, with read-only git commands logged under "Prefill commit message", each included repository's staged diff,

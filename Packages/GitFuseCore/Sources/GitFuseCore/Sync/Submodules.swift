@@ -214,7 +214,7 @@ public enum SubmoduleSyncPlanner {
             for node in candidates where !node.isInitialized {
                 checks.append(SyncCheck(kind: .notInitialized(repository: node.path), level: .warning,
                                         title: "\(node.path) isn't initialized yet",
-                                        detail: "Initialize it first (Project › Initialize Submodules…), then update it."))
+                                        detail: "Initialize it first (Repository › Initialize Submodules…), then update it."))
             }
             // Each parent's .gitmodules branches, read once, at the commit the parent will be at.
             for parent in Set(candidates.compactMap(\.parentPath)) where followByParent[parent] == nil {

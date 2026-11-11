@@ -13,7 +13,6 @@ struct OperationBanner: View {
             VStack(spacing: 0) {
                 ForEach(operations, id: \.key) { path, operation in
                     row(path: path, operation: operation)
-                    Divider()
                 }
             }
         }
@@ -22,17 +21,13 @@ struct OperationBanner: View {
     private func row(path: String, operation: RepoOperation) -> some View {
         let name = path.isEmpty ? session.name : path
         let conflicts = session.status?.statuses[path]?.conflicted ?? 0
-        return HStack(spacing: 10) {
-            Image(systemName: conflicts > 0 ? "exclamationmark.triangle.fill" : "arrow.triangle.merge")
-                .foregroundStyle(conflicts > 0 ? .orange : .accentColor)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("A \(operation.noun) is in progress in \(name)").fontWeight(.semibold)
-                Text(conflicts > 0
-                     ? "\(conflicts == 1 ? "1 file has" : "\(conflicts) files have") conflicts. Select \(conflicts == 1 ? "it" : "each one") to resolve it, then Continue."
-                     : "Every conflict is resolved and staged. Continue to finish it.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Spacer()
+        return NoticeBanner(
+            symbol: conflicts > 0 ? "exclamationmark.triangle.fill" : "arrow.triangle.merge", tint: .orange,
+            title: "A \(operation.noun) is in progress in \(name)",
+            detail: conflicts > 0
+                ? "\(conflicts == 1 ? "1 file has" : "\(conflicts) files have") conflicts. Select \(conflicts == 1 ? "it" : "each one") to resolve it, then Continue."
+                : "Every conflict is resolved and staged. Continue to finish it."
+        ) {
             Button("Abort…") {
                 session.actionPlan = ActionPlan(plan: operation.abortPlan(repository: path, root: session.root, name: name),
                                                 summary: "Goes back to how \(name) was before the \(operation.noun).", session: session)
@@ -44,9 +39,6 @@ struct OperationBanner: View {
             .buttonStyle(.borderedProminent)
             .disabled(conflicts > 0)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Color.orange.opacity(0.1))
     }
 }
 

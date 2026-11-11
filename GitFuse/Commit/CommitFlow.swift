@@ -71,6 +71,13 @@ final class CommitFlow: Identifiable {
         return Array(paths)
     }
 
+    /// A commit in one repository with nothing to fix or review runs straight away, like other git clients: the
+    /// click is the approval, the toast shows what ran and offers Undo. Settings › Safety can bring the card back.
+    var runsWithoutCard: Bool {
+        guard let draft, !UserDefaults.standard.bool(forKey: PreferenceKey.planCardsForSimpleActions) else { return false }
+        return draft.stages.count == 1 && !draft.isBlocked && draft.items.allSatisfy { $0.level == .passed }
+    }
+
     func rebuild() {
         guard let session, let snapshot = session.status else { return }
         draft = CommitPlanner.draft(snapshot, facts: facts, request: request, rootName: session.name)
@@ -131,13 +138,16 @@ final class CommitFlow: Identifiable {
             await session.offerUndo(undoPoint)
         }
         phase = result.succeeded ? .finished : .stopped
-        // Commit & Push: close this sheet and open Push (its checks and review are the confirmation).
-        if result.succeeded, pushAfterwards, let session {
+        // Done: the card closes by itself (the toast says what happened and offers Undo and Push; every command is
+        // in the Command log). A stopped run stays open with git's output and Retry.
+        guard result.succeeded, let session else { return }
+        if session.commitFlow === self {
             try? await Task.sleep(for: .milliseconds(700))
             if session.commitFlow === self { session.commitFlow = nil }
             try? await Task.sleep(for: .milliseconds(300))
-            session.beginSync(.push, scope: .some(nil))
         }
+        // Commit & Push: open Push (its checks and review are the confirmation).
+        if pushAfterwards { session.beginSync(.push, scope: .some(nil)) }
     }
 
     // MARK: Derived
@@ -161,12 +171,37 @@ extension CommitFlow: PlanProgressSource {
 
 extension ProjectSession {
     /// Opens the commit plan for what's checked (and, with `thenPush`, Push once it's committed).
+    ///
+    /// With nothing checked it commits every change the list shows (VS Code's "smart commit"): they're staged first.
+    /// A commit in one repository with nothing to fix runs straight away; anything else opens its plan card.
     func beginCommit(thenPush: Bool = false) {
-        guard commitFlow == nil else { return }
-        let flow = CommitFlow(session: self, message: commitMessage)
-        flow.pushAfterwards = thenPush
-        commitFlow = flow
-        Task { await flow.prepare() }
+        guard commitFlow == nil, !isCommitting else { return }
+        isCommitting = true
+        Task {
+            defer { isCommitting = false }
+            let hasSummary = !CommitMessageParts(commitMessage).subject.trimmingCharacters(in: .whitespaces).isEmpty
+            if commitCandidates.isEmpty, hasSummary {
+                let rows = visibleChangeRows.filter(\.canToggle)
+                guard !rows.isEmpty else { return }
+                setStaged(rows, staged: true)
+                await indexWritesFinished()
+                await refreshAndWait(repositories: Set(rows.map(\.id.repository)))
+            }
+            let flow = CommitFlow(session: self, message: commitMessage)
+            flow.pushAfterwards = thenPush
+            await flow.prepare()
+            if flow.runsWithoutCard {
+                await flow.run()
+                if flow.phase == .finished { return }
+            }
+            // The plan card: several repositories, something to fix or review, or a run that stopped.
+            commitFlow = flow
+        }
+    }
+
+    /// Changes the list shows that Commit would take when nothing is checked.
+    var commitAllCount: Int {
+        commitCandidates.isEmpty ? visibleChangeRows.filter(\.canToggle).count : 0
     }
 
     /// The repository Amend works on: the sidebar's selection, or the parent for All repos.

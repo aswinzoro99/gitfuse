@@ -159,7 +159,18 @@ private struct AppCommands: Commands {
             }
         }
 
-        CommandMenu("Project") {
+        // View: what the window shows.
+        CommandGroup(before: .toolbar) {
+            Button("Changes") { mainMode = .changes }
+                .keyboardShortcut("1", modifiers: [.command, .control])
+                .disabled(mainMode == nil)
+            Button("History") { mainMode = .history }
+                .keyboardShortcut("2", modifiers: [.command, .control])
+                .disabled(mainMode == nil)
+            Button("Sequences") { mainMode = .sequences }
+                .keyboardShortcut("4", modifiers: [.command, .control])
+                .disabled(mainMode == nil)
+            Divider()
             let logShown = commandLogVisible == true && session?.drawerTab == .commandLog
             Button(logShown ? "Hide Command Log" : "Show Command Log") {
                 if logShown {
@@ -189,40 +200,11 @@ private struct AppCommands: Commands {
             }
             .keyboardShortcut("`", modifiers: [.control, .shift])
             .disabled(commandLogVisible == nil || session?.assessment == nil)
-            Button("Open in \(ExternalTerminal.preferred.name)") { session?.openInExternalTerminal() }
-                .keyboardShortcut("t", modifiers: [.command, .option])
-                .disabled(session?.assessment == nil)
-            Button("Show in Finder") {
-                if let session { NSWorkspace.shared.activateFileViewerSelecting([session.root]) }
-            }
-            .disabled(session == nil)
-            Button("Copy Path") {
-                if let session { Pasteboard.copy(session.root.path) }
-            }
-            .disabled(session == nil)
-            Button(session?.undoOffer.map { "Undo “\($0.point.title)”…" } ?? "Undo Last Action…") { session?.beginUndo() }
-                .keyboardShortcut("z", modifiers: [.command, .option])
-                .disabled(session?.undoOffer == nil)
-            Button("Project Settings…") { session?.showsProjectSettings = true }
-                .keyboardShortcut(";")
-                .disabled(session?.assessment == nil)
-            Button("Refresh Status") { session?.refreshAll() }
-                .keyboardShortcut("r")
-                .disabled(session?.assessment == nil)
             Divider()
-            Button("Changes") { mainMode = .changes }
-                .keyboardShortcut("1", modifiers: [.command, .control])
-                .disabled(mainMode == nil)
-            Button("History") { mainMode = .history }
-                .keyboardShortcut("2", modifiers: [.command, .control])
-                .disabled(mainMode == nil)
-            Button("Branch Board (Drag & Drop)") { mainMode = .branches }
-                .keyboardShortcut("3", modifiers: [.command, .control])
-                .disabled(mainMode == nil)
-            Button("Sequences") { mainMode = .sequences }
-                .keyboardShortcut("4", modifiers: [.command, .control])
-                .disabled(mainMode == nil)
-            Divider()
+        }
+
+        // Repository: everyday git, in the order of a working day (get, commit, share), then submodules.
+        CommandMenu("Repository") {
             Button("Fetch All") { if let session { Task { await session.fetchAll() } } }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .disabled(session?.assessment == nil)
@@ -235,6 +217,19 @@ private struct AppCommands: Commands {
             Button("What's New on the Remote…") { session?.showsWhatsNew = true }
                 .disabled(session?.assessment == nil)
             Divider()
+            Button(session?.isPrefilling == true ? "Stop Prefill" : "Prefill Commit Message") { session?.prefillCommitMessage() }
+                .disabled(mainMode != .changes || !(session?.canPrefillCommitMessage ?? false))
+            Button("Stash…") { session?.showsStash = true }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(session?.assessment == nil)
+            // Whatever the Changes list shows (filter and sidebar selection applied); always confirmed on a sheet.
+            Button("Discard All Changes…") { session?.requestDiscardAll() }
+                .keyboardShortcut(.delete, modifiers: [.command, .option])
+                .disabled(mainMode != .changes || !(session?.hasFileChanges ?? false))
+            Button(session?.undoOffer.map { "Undo “\($0.point.title)”…" } ?? "Undo Last Action…") { session?.beginUndo() }
+                .keyboardShortcut("z", modifiers: [.command, .option])
+                .disabled(session?.undoOffer == nil)
+            Divider()
             // Submodules: what the selected submodule (or every submodule) should be at.
             Button(session?.submoduleScopeName.map { "Update \($0)…" } ?? "Update Submodules…") { session?.beginSync(.sync) }
                 .keyboardShortcut("j", modifiers: [.command, .control])
@@ -245,35 +240,53 @@ private struct AppCommands: Commands {
             Button("Initialize Submodules…") { session?.beginSync(.setUp, scope: .some(nil)) }
                 .disabled(session?.assessment == nil || (session?.graph?.summary.uninitialized.isEmpty ?? true))
             Divider()
-            Button(session?.isPrefilling == true ? "Stop Prefill" : "Prefill Commit Message") { session?.prefillCommitMessage() }
-                .disabled(mainMode != .changes || !(session?.canPrefillCommitMessage ?? false))
+            Button("Refresh Status") { session?.refreshAll() }
+                .keyboardShortcut("r")
+                .disabled(session?.assessment == nil)
+            Button("Open in \(ExternalTerminal.preferred.name)") { session?.openInExternalTerminal() }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+                .disabled(session?.assessment == nil)
+            Button("Show in Finder") {
+                if let session { NSWorkspace.shared.activateFileViewerSelecting([session.root]) }
+            }
+            .disabled(session == nil)
+            Button("Copy Path") {
+                if let session { Pasteboard.copy(session.root.path) }
+            }
+            .disabled(session == nil)
+            Divider()
+            Button("Project Settings…") { session?.showsProjectSettings = true }
+                .keyboardShortcut(";")
+                .disabled(session?.assessment == nil)
+        }
+
+        CommandMenu("Branch") {
             Button("Branches and Tags…") { session?.showsBranchPopover = true }
                 .keyboardShortcut("b", modifiers: [.command, .option])
                 .disabled(session?.assessment == nil || session?.head == nil)
             Button("New Branch…") { if let session { session.show(.newBranch(repository: session.actionScope ?? "", startPoint: nil)) } }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(session?.assessment == nil)
             Button("Checkout Tag or Revision…") {
                 if let session { session.show(.checkoutRevision(repository: session.actionScope ?? "", revision: "")) }
             }
             .disabled(session?.assessment == nil)
-            Button("Stash…") { session?.showsStash = true }
-                .keyboardShortcut("s", modifiers: [.command, .option])
-                .disabled(session?.assessment == nil)
-            // Whatever the Changes list shows (filter and sidebar selection applied); always confirmed on a sheet.
-            Button("Discard All Changes…") { session?.requestDiscardAll() }
-                .keyboardShortcut(.delete, modifiers: [.command, .option])
-                .disabled(mainMode != .changes || !(session?.hasFileChanges ?? false))
             Divider()
-            ForEach(Array(model.orderedSessions.prefix(9).enumerated()), id: \.element.id) { index, project in
-                Button(project.name) { model.router.focus(project.id) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
-            }
+            Button("Branch Board (Drag & Drop)") { mainMode = .branches }
+                .keyboardShortcut("3", modifiers: [.command, .control])
+                .disabled(mainMode == nil)
         }
 
         CommandGroup(before: .windowList) {
             Button("Welcome to GitFuse") { model.showWelcome() }
                 .keyboardShortcut("1", modifiers: [.command, .shift])
             Button("App Command Log") { model.showAppLog() }
+            Divider()
+            // Open projects, ⌘1–⌘9 (the same order as the toolbar's project switcher).
+            ForEach(Array(model.orderedSessions.prefix(9).enumerated()), id: \.element.id) { index, project in
+                Button(project.name) { model.router.focus(project.id) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+            }
             Divider()
         }
     }

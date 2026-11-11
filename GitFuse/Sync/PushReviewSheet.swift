@@ -65,7 +65,8 @@ struct PushReviewSheet: View {
                 .background(RoundedRectangle(cornerRadius: 9).fill(Color.accentColor.opacity(0.14)))
             VStack(alignment: .leading, spacing: 3) {
                 Text("Review before pushing").font(.title3.weight(.semibold))
-                Text("\(commits) commit\(commits == 1 ? "" : "s") in \(outgoing.count) repo\(outgoing.count == 1 ? "" : "s") will go to the remote. Nothing has been pushed yet.")
+                Text("\(commits) commit\(commits == 1 ? "" : "s") in \(outgoing.count) repo\(outgoing.count == 1 ? "" : "s") will go to the remote. "
+                     + (flow.draft?.hasWarnings == true ? "Nothing has been pushed yet." : "Every check passed; nothing has been pushed yet."))
                     .font(.callout).foregroundStyle(.secondary)
             }
             Spacer()

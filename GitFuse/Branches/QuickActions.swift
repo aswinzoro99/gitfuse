@@ -104,6 +104,19 @@ extension ProjectSession {
     }
 }
 
+extension ProjectSession {
+    /// A short "done" toast with the commands that ran, for actions whose sheet closed itself.
+    func showNotice(_ title: String, commandLine: String) {
+        let run = QuickActionRun(title: title, commandLine: commandLine, repository: "")
+        run.state = .succeeded
+        quickAction = run
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            if quickAction === run { quickAction = nil }
+        }
+    }
+}
+
 /// The toast after a quick action: what ran (the exact command), and Undo.
 struct QuickActionToast: View {
     @Bindable var run: QuickActionRun

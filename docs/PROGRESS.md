@@ -1321,3 +1321,75 @@ never runs anything itself, and the Keychain is read only when asking (never whi
 ### Playground
 rebase_lab's "WIP debugging" commit now adds a real `print(` (Push warns about it); teammate_lab and ui_kit show in
 What's New.
+
+## Simplification pass: fewer clicks, less on screen (2026-11-11)
+
+Owner: "do a complete review, make it simpler and easy to use, too many clicks; keep the core idea safe; go crazy."
+Reviewed every screen on the playground and the fixtures, then changed what got in the way. The core is unchanged:
+all git through `GitRunner`, plans for history/remote commands, deepest-first commits, children-first pushes, the
+checks, undo points, and every command in the Command log. Branch `simplify-ux`.
+
+### What was complicated
+- Opening the playground showed three stacked banners, a second "not initialized" block, the Command log open at
+  320 pt and a six-row commit box: **one** row of the changes list was visible in the default window.
+- Commit + push took 6 clicks and 4 sheets (Commit… → Run → Push… → Review & Push… → Push → Done), plus ticking boxes.
+- Plan cards were mostly text that needs no reading: grids of passed checks, a five-item progress legend, a message
+  field per repository, six amber cards on a Pull that only said "left as it is", and "Undo arrives in a later phase".
+- One "Project" menu with 35 items in no order.
+- Right after a normal commit the project turned red ("4 submodule commits not pushed").
+
+### Changed
+| Area | Before | Now |
+|---|---|---|
+| Banners | Up to three, two lines each | One compact line at a time (`NoticeBanner`): operation in progress → submodule suggestion → what's new |
+| Overview | Repeated the uninitialized warning | Only the banner and the checklist line |
+| Command log | Open by default | Collapsed by default (its bar shows the last command; ⇧⌘Y) |
+| Commit box | Title, Summary + counter, Description (2 lines), Amend checkbox, two buttons, hint | Summary (+ Prefill wand; counter only past 50), Description (1 line, grows), Commit + a ▾ menu (Commit and Push, Amend Last Commit); a hint only when it says something |
+| Nothing checked | Commit disabled | **Commit All**: stages what the list shows, then commits (VS Code's smart commit). Pointers that would go backwards and conflicted files are still skipped |
+| One repository, nothing to fix | Plan card → Run | Runs straight away; toast with Undo and Push… (Settings › Safety › "Show a plan card for simple actions too" brings the card back) |
+| Several repositories, or anything to fix or review | Plan card → Run → Done | Plan card → Run; closes itself on success. A stopped run stays open with Retry |
+| After a commit | Sheet's Push… | Toast's Push…, and "Push N Commits…" in the empty changes list |
+| Push | Checks → Review & Push… → Push → Done | With every check passed the review opens directly → Push; closes itself, toast "Pushed N repositories". Warnings still stop on the checks sheet first |
+| Pull / Update / Initialize | → Done | Close themselves after a clean run (a run that left something alone stays open) |
+| Passed checks | A grid of boxes | "✓ N checks passed" (click to list) |
+| Pull/Update warnings | A card each | "⚠ N left as they are" (click to list); push warnings keep their cards (they need a decision) |
+| Per-repository message | A field in every step | The message is in the command; a pencil opens a field for a different one |
+| Menus | Project (35 items) | View (Changes / History / Sequences, Command Log, Terminal), Repository (fetch, pull, push, commit helpers, submodules, project), Branch; projects ⌘1–9 in Window |
+| Headline | Red "N submodule commits not pushed" after every commit | Amber "N to push"; red only when nothing is waiting to be pushed yet a commit isn't on its remote |
+| Toolbar | Pull all | Pull all ↓N, like Push… ↑N |
+| Toasts | Centre, over the commit box | Bottom right |
+
+Code: `NoticeBanner` and `PassedChecks` replace three copies of the banner layout and two of the checks grid;
+`ProjectWindow` lost its 165 lines of debug hooks (`ProjectDebugHooks` in `App/DebugHarness.swift`).
+
+### Decisions (made without a question round, as asked)
+| Topic | Decision |
+|---|---|
+| Commit All | Only from the commit box with a summary typed; the menu bar's and ⌘K's Commit still open the card |
+| What runs without a card | A commit in exactly one repository whose checks all pass. Cascade commits keep their card |
+| Return in Summary | Doesn't commit (⌘↩ does), since a one-repository commit now runs at once |
+| Closing by itself | Only clean successes; failures, rejected pushes and runs with warnings stay open |
+| Review before push | Kept (the owner asked for it); it is now the first thing shown when the checks pass |
+
+### Verified
+- 222 core tests pass (`swift test` and the Xcode scheme, after the last edit).
+- Test copies: playground main window (list has room, one banner); a one-repository Commit All on a scratch repo
+  (commit made, toast with Undo / Push…); Commit All across the fixture's 5 repositories with the detached fix (every
+  parent records its submodules, card closed itself); push of all 5 (remotes equal local HEADs, review opened
+  directly, sheets closed, toast); the Pull card on the playground.
+
+### Not verified
+- Real clicks: the ▾ menu, ⇧⌘↩ through the hidden button, the pencil, menu bar layout of the new menus, Back from an
+  auto-opened review.
+
+### Manual checklist
+1. Open the playground: one banner line; the list shows a full screen of rows; the log is a bar at the bottom.
+2. Type a summary with nothing checked → "Commit All" → card (several repos) → Run → it closes; toast → Push….
+3. In a single repository: type a summary → Commit: no card, toast with the command in the log bar; Undo works.
+4. Push with clean checks: the review appears first; Push; a toast says what was pushed.
+5. Menus: View, Repository, Branch; ⌘1–9 under Window.
+
+### Ideas not done (ask first)
+- One contextual toolbar button (Fetch → Pull ↓N → Push ↑N) instead of three, as GitHub Desktop has.
+- Selecting the first change automatically so a diff shows at once.
+- The overview's submodule line still uses short labels ("behind parent", "new commits").

@@ -183,7 +183,7 @@ public enum GitFailureCatalog {
               help: GitFailureHelp(
                 title: "This folder isn't a git repository",
                 explanation: "For a submodule, it means it was never initialized on this Mac.",
-                fix: "Initialize Submodules from the Project menu.")),
+                fix: "Initialize Submodules from the Repository menu.")),
     ]
 }
 

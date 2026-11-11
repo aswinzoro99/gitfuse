@@ -68,11 +68,6 @@ private struct ProjectOverviewView: View {
             let health = snapshot.health
             ScrollView {
                 VStack(spacing: 18) {
-                    if !graph.summary.uninitialized.isEmpty {
-                        UninitializedSubmodulesBanner(paths: graph.summary.uninitialized) {
-                            session.beginSync(.setUp, scope: .some(nil))
-                        }
-                    }
                     Spacer(minLength: 24)
                     header(health: health, snapshot: snapshot)
                     checklist(items(snapshot: snapshot, health: health))
@@ -203,16 +198,18 @@ private struct ProjectOverviewView: View {
 
         if h.pointers > 0 {
             let issues = [
-                (h.backwardsPointers, "backwards"), (h.unpushedPointers, "unpushed"),
+                (h.backwardsPointers, "going backwards"), (h.strandedPointers, "not pushed"),
                 (h.staleCheckouts, "behind parent"),
                 (h.notRecorded, "new commits"), (h.unknownPointers, "can't tell"),
             ].filter { $0.0 > 0 }
             let inSync = snapshot.pointers.values.filter { $0.health == .inSync }.count
             if issues.isEmpty {
-                items.append(CheckItem(id: "pointers", level: .ok, title: "Every submodule matches and is pushed",
+                items.append(CheckItem(id: "pointers", level: .ok, title: h.unpushedPointers > 0 ? "Every submodule matches" : "Every submodule matches and is pushed",
                                        detail: "\(h.pointers) of \(h.pointers)"))
             } else {
-                let level = snapshot.pointers.values.map(\.health.level).max() ?? .unknown
+                // Commits waiting to be pushed are the "to push" line's business, not a problem here.
+                let level = snapshot.pointers.values.map(\.health)
+                    .filter { !($0 == .pointerUnpushed && h.strandedPointers == 0) }.map(\.level).max() ?? .attention
                 items.append(CheckItem(id: "pointers", level: level,
                                        title: issues.map { "\($0.0) \($0.1)" }.joined(separator: " · "),
                                        detail: "\(inSync) of \(h.pointers) match"))

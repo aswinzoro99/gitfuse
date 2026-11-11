@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import GitFuseCore
 import SwiftUI
 
 /// Development aid (Debug builds only), driven by environment variables:
@@ -161,6 +162,180 @@ enum DebugHarness {
             dumpHierarchy(view, window: name)
             if let layerImage = renderLayers(of: view) {
                 try? layerImage.write(to: directory.appending(path: "\(safeName)\(tabbed)-layers.png"))
+            }
+        }
+    }
+}
+
+/// The project window's scripted hooks (see CLAUDE.md → Build & test commands): each environment variable opens a
+/// view, a sheet or a plan card so it can be looked at in a snapshot. Kept here, out of `ProjectWindow`.
+struct ProjectDebugHooks: ViewModifier {
+    let session: ProjectSession
+    @Binding var showsCommandLog: Bool
+    @Binding var mainMode: MainMode
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_HIDE_LOG"] != nil { showsCommandLog = false }
+            // GITFUSE_DEBUG_TERMINAL=<command>: shows the Terminal tab and runs the command in its shell (Return included).
+            if let command = ProcessInfo.processInfo.environment["GITFUSE_DEBUG_TERMINAL"] {
+                session.drawerTab = .terminal
+                showsCommandLog = true
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    session.terminals.selected?.type(command + "\r")
+                    // With GITFUSE_SNAPSHOT_DIR: write the terminal's geometry next to the snapshots.
+                    try? await Task.sleep(for: .seconds(1))
+                    if let folder = ProcessInfo.processInfo.environment["GITFUSE_SNAPSHOT_DIR"], let view = session.terminals.selected?.view {
+                        let terminal = view.getTerminal()
+                        var chain: [String] = []
+                        var current: NSView? = view
+                        while let node = current {
+                            chain.append("\(type(of: node)) frame=\(node.frame) hidden=\(node.isHidden) alpha=\(node.alphaValue) layer=\(node.layer.map { "op=\($0.opacity) hidden=\($0.isHidden)" } ?? "-")")
+                            current = node.superview
+                        }
+                        let text = "visibleRect=\(view.visibleRect) hiddenAncestor=\(view.isHiddenOrHasHiddenAncestor) containers=\(TerminalDebug.containersMade)\n"
+                            + chain.joined(separator: "\n") + "\n"
+                            + "frame=\(view.frame) superview=\(view.superview.map { "\($0.frame)" } ?? "nil") "
+                            + "window=\(view.window != nil) cols=\(terminal.cols) rows=\(terminal.rows)\n"
+                            + (0..<terminal.rows).compactMap { terminal.getLine(row: $0)?.translateToString(trimRight: true) }
+                                .joined(separator: "\n")
+                        try? text.write(toFile: folder + "/terminal-debug.txt", atomically: true, encoding: .utf8)
+                        // Rendered from two levels up (the panel's host), as the window draws it: catches a terminal
+                        // that's attached but placed outside its container.
+                        if let host = view.superview?.superview, let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                            host.cacheDisplay(in: host.bounds, to: bitmap)
+                            try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder + "/terminal.png"))
+                        }
+                    }
+                }
+            }
+            // GITFUSE_DEBUG_PREFILL=<project>: presses Prefill once something is checked (sends to Gemini if a key is saved).
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_PREFILL"] == session.name {
+                Task {
+                    for _ in 0..<150 where !session.canPrefillCommitMessage { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(1))
+                    session.prefillCommitMessage()
+                }
+            }
+            // GITFUSE_DEBUG_WHATS_NEW=<project>: opens What's New once status is read.
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_WHATS_NEW"] == session.name {
+                Task {
+                    for _ in 0..<150 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(1))
+                    session.showsWhatsNew = true
+                }
+            }
+            // GITFUSE_DEBUG_BRANCH_POPOVER=<project>: opens the toolbar's branch popup.
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_BRANCH_POPOVER"] == session.name {
+                Task {
+                    for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(1))
+                    session.showsBranchPopover = true
+                }
+            }
+            // GITFUSE_DEBUG_REF_SHEET=<project>:<repo>:reset|checkout|tag|edit|rename|compare|worktree|newbranch|revert|undo|rebase|squash|drop[:<revision>][:continue|:run]
+            // opens that sheet or plan card; :continue presses the rebase editor's Continue, :run also presses Run.
+            let refSheet = (ProcessInfo.processInfo.environment["GITFUSE_DEBUG_REF_SHEET"] ?? "").split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            if refSheet.count >= 3, refSheet[0] == session.name {
+                let repository = refSheet[1], revision = refSheet.count > 3 ? refSheet[3] : "HEAD~1"
+                Task {
+                    for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(1))
+                    switch refSheet[2] {
+                    case "reset": session.beginReset(to: revision, label: revision, in: repository)
+                    case "checkout": session.show(.checkoutRevision(repository: repository, revision: revision))
+                    case "tag": session.show(.newTag(repository: repository, commit: revision, label: revision))
+                    case "edit": session.beginEditMessage(in: repository, parent: "HEAD~1")
+                    case "rename": session.show(.rename(repository: repository, branch: revision))
+                    case "newbranch": session.show(.newBranch(repository: repository, startPoint: revision))
+                    case "compare": session.show(.compare(repository: repository, target: .revisions(base: "HEAD", other: revision),
+                                                          title: "\(revision) compared with HEAD"))
+                    case "worktree": session.show(.compare(repository: repository, target: .workingTree(revision: revision),
+                                                           title: "Your files compared with \(revision)"))
+                    case "revert": session.present(.revert(commit: revision, subject: revision, isMerge: false), in: repository)
+                    case "switch": session.present(.switchTo(branch: revision), in: repository)
+                    case "rebase", "squash", "drop":
+                        // From <revision>; squash/drop set up the newest commit (squash: into the one before it).
+                        let runner = session.appModelRunner!
+                        let context = ActionContext(.background("Debug"), recorder: session.log)
+                        if let from = await RevisionResolver.resolve(revision, repository: repository, root: session.root, runner: runner, action: context),
+                           let head = await RevisionResolver.resolve("HEAD", repository: repository, root: session.root, runner: runner, action: context) {
+                            let preset: RebasePreset? = switch refSheet[2] {
+                            case "squash": .action(hash: head.hash, .squash)
+                            case "drop": .action(hash: head.hash, .drop)
+                            default: nil
+                            }
+                            session.beginInteractiveRebase(from: from.hash, in: repository, preset: preset)
+                        }
+                    case "undo":
+                        if let commit = try? await HistoryLoader.load(repository: repository, root: session.root, runner: session.appModelRunner!,
+                                                                      allBranches: false, limit: 1,
+                                                                      action: ActionContext(.background("Debug"), recorder: session.log)).get().first {
+                            session.beginUndoCommit(commit, in: repository)
+                        }
+                    default: break
+                    }
+                    // A last ":run" presses Run on the plan card (never confirms destructive steps).
+                    if refSheet.last == "run" {
+                        for _ in 0..<150 where session.actionPlan == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                        try? await Task.sleep(for: .seconds(2))
+                        await session.actionPlan?.run()
+                    }
+                }
+            }
+            // GITFUSE_DEBUG_MODE=changes|history|branches picks the main view.
+            if let mode = ProcessInfo.processInfo.environment["GITFUSE_DEBUG_MODE"].flatMap(MainMode.init(rawValue:)) { mainMode = mode }
+        }
+        .task {
+            // GITFUSE_DEBUG_SEQUENCE=<project>:<sequence name>[:<variable>=<value>][:run] opens a sequence's run sheet
+            // (⌘K-style), and with :run presses Run.
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_UNDO"] == session.name {
+                // GITFUSE_DEBUG_UNDO=<project>: once the Undo toast appears, press Undo and run its plan.
+                Task {
+                    for _ in 0..<600 where session.undoOffer == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(3))
+                    session.commitFlow = nil
+                    try? await Task.sleep(for: .seconds(1))
+                    session.beginUndo()
+                    for _ in 0..<50 where session.actionPlan == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(2))
+                    if let plan = session.actionPlan {
+                        plan.confirmedDestructive = plan.plan.hasDestructiveSteps
+                        await plan.run()
+                    }
+                }
+            }
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_PROJECT_SETTINGS"] == session.name {
+                // GITFUSE_DEBUG_PROJECT_SETTINGS=<project> opens Project Settings (view only).
+                for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                session.showsProjectSettings = true
+            }
+            if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_QUICK_RUN"] == session.name {
+                // GITFUSE_DEBUG_QUICK_RUN=<project> opens the ⌘K palette.
+                for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                session.showsQuickRun = true
+            }
+            let parts = (ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SEQUENCE"] ?? "").split(separator: ":").map(String.init)
+            guard parts.count >= 2, parts[0] == session.name else { return }
+            for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let sequence = session.sequences.first(where: { $0.name == parts[1] }) else { return }
+            var values: [String: String] = [:]
+            for part in parts.dropFirst(2) where part.contains("=") {
+                let pair = part.split(separator: "=", maxSplits: 1).map(String.init)
+                values[pair[0]] = pair.count > 1 ? pair[1] : ""
+            }
+            session.startSequence(sequence, values: values)
+            if parts.last == "run", let run = session.sequenceRun {
+                try? await Task.sleep(for: .seconds(2))
+                Task {
+                    // Presses Continue / Push at each stop, after a moment for a snapshot.
+                    while run.phase != .finished, run.phase != .stopped {
+                        try? await Task.sleep(for: .seconds(3))
+                        if run.phase == .waiting { run.proceed() }
+                    }
+                }
+                await run.start()
             }
         }
     }

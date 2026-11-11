@@ -88,6 +88,16 @@ struct ChangesListView: View {
                 .font(.headline)
             if session.changesFilter.isEmpty, session.status?.refreshedAt == nil {
                 Text("Reading status…").foregroundStyle(.secondary)
+            } else if session.changesFilter.isEmpty {
+                // Nothing left to commit: the next step, if there is one.
+                let scope = session.actionScope
+                let ahead = scope.map { session.status?.statuses[$0]?.ahead ?? 0 } ?? session.health?.commitsToPush ?? 0
+                if ahead > 0 {
+                    Button("Push \(ahead == 1 ? "1 Commit" : "\(ahead) Commits")…") { session.beginSync(.push) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(session.syncFlow != nil)
+                        .help("Check readiness, then push submodules first and the parent last (⇧⌘U)")
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

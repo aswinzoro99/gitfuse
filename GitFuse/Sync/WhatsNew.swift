@@ -27,31 +27,14 @@ struct WhatsNewBanner: View {
         if !incoming.isEmpty, session.incomingKey != session.dismissedIncoming {
             let total = incoming.map(\.count).reduce(0, +)
             let shown = incoming.prefix(4).map { "\(session.displayName($0.repository)) ↓\($0.count)" }
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.title3)
-                        .foregroundStyle(.blue)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(total == 1 ? "1 new commit on the remote" : "\(total) new commits on the remote").fontWeight(.semibold)
-                        Text("Fetched, not pulled yet: " + (shown + (incoming.count > 4 ? ["\(incoming.count - 4) more"] : []))
-                            .joined(separator: " · "))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Button("Not Now") { session.dismissedIncoming = session.incomingKey }
-                        .help("Hide this until more commits arrive")
-                    Button("What's New…") { session.showsWhatsNew = true }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Color.blue.opacity(0.06))
-                Divider()
+            NoticeBanner(symbol: "arrow.down.circle", tint: .blue,
+                         title: total == 1 ? "1 new commit on the remote" : "\(total) new commits on the remote",
+                         detail: "Fetched, not pulled yet: " + (shown + (incoming.count > 4 ? ["\(incoming.count - 4) more"] : []))
+                             .joined(separator: " · ")) {
+                Button("Not Now") { session.dismissedIncoming = session.incomingKey }
+                    .help("Hide this until more commits arrive")
+                Button("What's New…") { session.showsWhatsNew = true }
             }
-            .accessibilityElement(children: .contain)
         }
     }
 }

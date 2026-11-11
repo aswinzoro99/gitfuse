@@ -133,7 +133,13 @@ struct UndoToast: View {
                 } label: {
                     Label("Undo", systemImage: "arrow.uturn.backward")
                 }
-                .help("Undo this (⌥⌘Z, Project menu)")
+                .help("Undo this (⌥⌘Z)")
+                if (session.health?.commitsToPush ?? 0) > 0 {
+                    Button("Push…") { session.beginSync(.push, scope: .some(nil)) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(session.syncFlow != nil || session.commitFlow != nil)
+                        .help("Check readiness, then push submodules first and the parent last (⇧⌘U)")
+                }
                 Button {
                     session.undoOffer = nil
                 } label: {
@@ -144,7 +150,7 @@ struct UndoToast: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .frame(width: 500)
+            .frame(width: 540)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .windowBackgroundColor)))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
             .shadow(color: .black.opacity(0.15), radius: 12, y: 4)

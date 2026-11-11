@@ -325,7 +325,7 @@ then Fetch in GitFuse.
 | super-app | 300+ commits by 4 people, merges, tags v1.0 (annotated), v1.1, v2.0-rc (local only) | History: graph, filters (author, date, path), search a message or paste a hash; right-click a tag |
 | super-app main | 2 unpushed commits ("Use the new storage cache", "Bump dependencies") | Push: checks + review; Undo Commit, Edit Commit Message, Reset to Here, Interactively Rebase |
 | super-app files | README (unstaged), lib/main.dart (one change staged, one not), docs/NOTES.md (new), old/legacy.txt (deleted), assets/logo.png → assets/brand/ (renamed) | Changes: stage files, hunks, selected lines; side by side; Discard |
-| super-app stash | 2 stashes | Project › Stash… |
+| super-app stash | 2 stashes | Repository › Stash… |
 | super-app branches | develop (3 behind: a teammate pushed), feature/old (3 behind), feature/diverged (1 ahead, 1 behind), feature/payments (2 unpushed), feat/tracks-main ("↓ vs origin/main"), experiment/ui (local only), release/2.0 (remote) | Branch popup / History branch list: Checkout, Update, Rebase, Merge, Rename, Tracked Branch, Compare; quick actions + Undo |
 | super-app conflict | branch conflict/theirs changes config/app_config.yaml | Merge conflict/theirs into main → resolve in the conflict editor |
 | packages/payments | 1 new commit super-app doesn't use yet + edits | "new commits" row; commit across repos; Prefill |

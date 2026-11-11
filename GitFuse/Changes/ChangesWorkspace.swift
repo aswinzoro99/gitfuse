@@ -15,9 +15,15 @@ struct ChangesWorkspace: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OperationBanner(session: session)
-            SubmoduleSuggestionBanner(session: session)
-            WhatsNewBanner(session: session)
+            // One line at a time, most urgent first, so the list keeps its room: an operation to finish, then the
+            // submodule suggestion, then what's new on the remote.
+            if !(session.status?.operations.isEmpty ?? true) {
+                OperationBanner(session: session)
+            } else if session.visibleSuggestion != nil {
+                SubmoduleSuggestionBanner(session: session)
+            } else {
+                WhatsNewBanner(session: session)
+            }
             split
         }
     }
@@ -76,6 +82,7 @@ struct ChangesWorkspace: View {
             }
             session.commitMessage = String(spec.dropFirst(session.name.count + 1))
             session.beginCommit()
+            for _ in 0..<80 where session.commitFlow == nil { try? await Task.sleep(for: .milliseconds(100)) }
             guard let branch = environment["GITFUSE_DEBUG_COMMIT_RUN"], let flow = session.commitFlow else { return }
             for _ in 0..<50 where flow.phase != .review { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .seconds(2))

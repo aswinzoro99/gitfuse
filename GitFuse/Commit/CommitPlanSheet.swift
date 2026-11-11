@@ -27,75 +27,80 @@ struct CommitBox: View {
 
     var body: some View {
         let repositories = session.commitCandidates
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("What did you change?")
-                    .font(.callout.weight(.semibold))
-                Spacer()
-                Button {
-                    session.prefillCommitMessage()
-                } label: {
-                    if session.isPrefilling {
-                        HStack(spacing: 4) {
-                            ProgressView().controlSize(.mini)
-                            Text("Stop")
-                        }
-                    } else {
-                        Label("Prefill", systemImage: "wand.and.stars")
-                    }
-                }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .disabled(!session.canPrefillCommitMessage)
-                .help(session.isPrefilling ? "Stop asking Gemini"
-                      : "Ask Gemini to write a message from what will be committed (you can edit it, undo it, and see exactly what was sent)")
-            }
+        VStack(alignment: .leading, spacing: 6) {
             // Subject and description, like other git clients; the commit message is "subject\n\nbody".
             HStack(spacing: 6) {
                 TextField("Summary (required)", text: subject)
                     .textFieldStyle(.roundedBorder)
                     .focused($isFocused)
-                Text("\(subject.wrappedValue.count)/72")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(subject.wrappedValue.count > 72 ? Color.orange : .secondary)
-                    .help("Keep the first line under 72 characters: it's what git log and GitHub show")
+                if subject.wrappedValue.count > 50 {
+                    Text("\(subject.wrappedValue.count)/72")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(subject.wrappedValue.count > 72 ? Color.orange : .secondary)
+                        .help("Keep the first line under 72 characters: it's what git log and GitHub show")
+                }
+                Button {
+                    session.prefillCommitMessage()
+                } label: {
+                    if session.isPrefilling {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "wand.and.stars")
+                    }
+                }
+                .buttonStyle(.borderless)
+                .disabled(!session.canPrefillCommitMessage)
+                .help(session.isPrefilling ? "Stop asking Gemini"
+                      : "Prefill: ask Gemini to write a message from what will be committed (you can edit it, undo it, and see exactly what was sent)")
+                .accessibilityLabel(session.isPrefilling ? "Stop Prefill" : "Prefill commit message")
             }
             TextField("Description (optional)", text: details, axis: .vertical)
-                .lineLimit(2...6)
+                .lineLimit(1...6)
                 .textFieldStyle(.roundedBorder)
                 .font(.callout)
-            Toggle("Amend last commit", isOn: Binding(get: { session.amendLastCommit }, set: { session.setAmend($0) }))
-                .toggleStyle(.checkbox)
-                .controlSize(.small)
-                .help("Change the last commit instead of making a new one (only for a commit that isn't pushed)")
-            HStack(spacing: 8) {
-                Button {
-                    if session.amendLastCommit { session.beginAmend() } else { session.beginCommit() }
-                } label: {
-                    Text(session.amendLastCommit ? "Amend \(session.amendRepositoryName)…" : buttonTitle(repositories))
-                        .frame(maxWidth: .infinity)
+            HStack(spacing: 6) {
+                Button(action: commit) {
+                    HStack(spacing: 6) {
+                        if session.isCommitting { ProgressView().controlSize(.small) }
+                        Text(session.amendLastCommit ? "Amend \(session.amendRepositoryName)…" : buttonTitle(repositories))
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!canCommit(repositories))
-                if !session.amendLastCommit {
-                    Button {
-                        session.beginCommit(thenPush: true)
-                    } label: {
-                        Image(systemName: "arrow.up.to.line")
-                    }
-                    .controlSize(.large)
-                    .disabled(!canCommit(repositories))
-                    .help("Commit, then open Push (the checks and the review come first) ⇧⌘↩")
-                    .keyboardShortcut(.return, modifiers: [.command, .shift])
-                    .accessibilityLabel("Commit and Push")
+                // What other clients keep under the Commit button's arrow.
+                Menu {
+                    Button("Commit and Push") { session.beginCommit(thenPush: true) }
+                        .disabled(session.amendLastCommit || !canCommit(repositories))
+                    Toggle("Amend Last Commit", isOn: Binding(get: { session.amendLastCommit }, set: { session.setAmend($0) }))
+                } label: {
+                    Image(systemName: "chevron.down")
                 }
+                .menuIndicator(.hidden)
+                .controlSize(.large)
+                .fixedSize()
+                .help("Commit and Push (⇧⌘↩) · Amend last commit (only if it isn't pushed)")
+                .accessibilityLabel("More commit actions")
+            }
+            // ⇧⌘↩ works without opening the menu.
+            .background {
+                Button("Commit and Push") { session.beginCommit(thenPush: true) }
+                    .keyboardShortcut(.return, modifiers: [.command, .shift])
+                    .disabled(session.amendLastCommit || !canCommit(repositories))
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
             }
             footnote(repositories)
         }
-        .padding(12)
+        .padding(10)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func commit() {
+        if session.amendLastCommit { session.beginAmend() } else { session.beginCommit() }
     }
 
     /// Under the button: Prefill's result (with What was sent / Undo), a missing key, a note, or the usual hint.
@@ -124,8 +129,8 @@ struct CommitBox: View {
                     Button("Undo") { session.undoPrefill() }
                         .buttonStyle(.link)
                 }
-            } else {
-                Text(hint(repositories))
+            } else if let hint = hint(repositories) {
+                Text(hint)
             }
         }
         .font(.subheadline)
@@ -146,22 +151,27 @@ struct CommitBox: View {
 
     private func canCommit(_ repositories: [String]) -> Bool {
         let hasMessage = !CommitMessageParts(session.commitMessage).subject.trimmingCharacters(in: .whitespaces).isEmpty
-        return hasMessage && (session.amendLastCommit || !repositories.isEmpty)
+        return hasMessage && !session.isCommitting
+            && (session.amendLastCommit || !repositories.isEmpty || session.commitAllCount > 0)
     }
 
+    /// "…" when a plan card comes first (several repositories); one repository commits straight away.
     private func buttonTitle(_ repositories: [String]) -> String {
         switch repositories.count {
-        case 0: "Commit"
-        case 1: "Commit \(repositories[0].isEmpty ? session.name : repositories[0])…"
+        case 0: session.commitAllCount > 0 ? "Commit All" : "Commit"
+        case 1: "Commit \(repositories[0].isEmpty ? session.name : repositories[0])"
         default: "Commit across \(repositories.count) repos…"
         }
     }
 
-    private func hint(_ repositories: [String]) -> String {
-        if session.amendLastCommit { return "Replaces the last commit in \(session.amendRepositoryName). ⌘↩" }
-        if repositories.isEmpty { return "Check the changes you want to commit." }
-        if CommitMessageParts(session.commitMessage).subject.trimmingCharacters(in: .whitespaces).isEmpty { return "Write a summary first." }
-        return "Shows the plan first. ⌘↩ commit · ⇧⌘↩ commit and push"
+    /// Only when there's something worth saying; the placeholders and the button cover the rest.
+    private func hint(_ repositories: [String]) -> String? {
+        if session.amendLastCommit { return "Replaces the last commit in \(session.amendRepositoryName)." }
+        let all = session.commitAllCount
+        if repositories.isEmpty, all > 0 {
+            return "Nothing is checked, so this commits \(all == 1 ? "the 1 change" : "all \(all) changes") in the list."
+        }
+        return nil
     }
 }
 
@@ -355,7 +365,7 @@ struct CommitPlanSheet: View {
                 Label("Resolve the red checks above to run.", systemImage: "exclamationmark.octagon")
                     .foregroundStyle(.red).font(.callout)
             } else {
-                Text("Hooks run normally. Undo arrives in a later phase.").font(.callout).foregroundStyle(.secondary)
+                EmptyView()
             }
         case .stopped:
             if let failed = flow.failedStep {
@@ -384,19 +394,7 @@ struct ProgressSegments: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Progress")
             .accessibilityValue("\(plan.stages.filter { if case .succeeded = flow.state(of: $0) { true } else { false } }.count) of \(plan.stages.count) repositories done")
-            HStack(spacing: 14) {
-                legend("Pending", "circle", .secondary)
-                legend("Running", "arrow.triangle.2.circlepath", .blue)
-                legend("Done", "checkmark", .green)
-                legend("Failed", "xmark", .red)
-                legend("Not run", "minus", .secondary)
-            }
-            .font(.subheadline)
         }
-    }
-
-    private func legend(_ text: String, _ symbol: String, _ tint: Color) -> some View {
-        Label(text, systemImage: symbol).labelStyle(TightLabelStyle()).foregroundStyle(tint)
     }
 
     private func color(_ state: PlanStepState) -> Color {
@@ -421,27 +419,15 @@ private struct PreflightSection: View {
         let passed = items.filter { $0.level == .passed }
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Text("Pre-flight checks").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Checks").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 count(items.filter { $0.level == .blocked }.count, "to fix", .red)
                 count(items.filter { $0.level == .fixed }.count, "fixed in plan", .green)
                 count(items.filter { $0.level == .attention }.count, "to review", .orange)
-                count(passed.count, "passed", .green)
             }
             ForEach(problems) { item in
                 card(item)
             }
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 6) {
-                ForEach(passed) { item in
-                    Label(item.title, systemImage: "checkmark.circle")
-                        .foregroundStyle(.secondary)
-                        .font(.callout)
-                        .help(item.detail)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-                }
-            }
+            PassedChecks(checks: passed.map { ($0.title, $0.detail) })
         }
     }
 
@@ -544,12 +530,10 @@ private struct StepsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Steps · run top to bottom, stop on first failure")
+                Text("Steps · deepest submodule first, parent last")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .help("Runs top to bottom and stops at the first failure. Hover a dotted word in a command for what it does.")
                 Spacer()
-                if flow.phase == .review {
-                    Text("Hover a dotted word for what it does").font(.subheadline).foregroundStyle(.secondary)
-                }
             }
             ForEach(Array(plan.stages.enumerated()), id: \.element.id) { index, stage in
                 if let info = draft.stages.first(where: { $0.repository == stage.repository }) {
@@ -588,6 +572,7 @@ private struct StageCard: View {
     let stage: PlanStage
     let info: CommitStage
     let session: ProjectSession
+    @State private var editsMessage = false
 
     var body: some View {
         let state = flow.state(of: stage)
@@ -596,7 +581,8 @@ private struct StageCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 header(state)
                 pointerRows
-                if flow.phase == .review {
+                // The message is in the command below; its field appears only to give this repository another one.
+                if flow.phase == .review, editsMessage || flow.request.messages[info.repository] != nil {
                     TextField("Commit message", text: messageBinding, axis: .vertical)
                         .lineLimit(1...3)
                         .textFieldStyle(.roundedBorder)
@@ -635,6 +621,15 @@ private struct StageCard: View {
             Spacer()
             stateLabel(state)
             if flow.phase == .review {
+                Button {
+                    editsMessage.toggle()
+                    if !editsMessage { flow.request.messages[info.repository] = nil }
+                } label: {
+                    Image(systemName: "pencil")
+                }
+                .buttonStyle(.borderless)
+                .help(editsMessage ? "Use the same message as the others" : "Write a different message for \(info.name)")
+                .accessibilityLabel("Edit \(info.name)'s message")
                 Toggle("Include", isOn: Binding(
                     get: { !flow.request.excluded.contains(info.repository) },
                     set: { include in

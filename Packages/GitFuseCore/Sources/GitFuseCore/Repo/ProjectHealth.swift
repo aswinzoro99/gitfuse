@@ -70,6 +70,11 @@ public struct ProjectHealthSummary: Codable, Hashable, Sendable {
         )
     }
 
+    /// Submodule commits a parent uses that aren't on their remote while nothing is waiting to be pushed: something
+    /// is wrong. While there are commits to push, the same state is just "committed, not pushed yet" (Push sends the
+    /// submodules first), so it counts as "to push", not as a problem.
+    public var strandedPointers: Int { commitsToPush > 0 ? 0 : unpushedPointers }
+
     public struct Headline: Hashable, Sendable {
         public var level: HealthLevel
         public var text: String
@@ -85,7 +90,7 @@ public struct ProjectHealthSummary: Codable, Hashable, Sendable {
             (unreadable, plural(unreadable, "repo unreadable", "repos unreadable")),
             (conflicted, plural(conflicted, "conflict", "conflicts")),
             (backwardsPointers, plural(backwardsPointers, "submodule going backwards", "submodules going backwards")),
-            (unpushedPointers, plural(unpushedPointers, "submodule commit not pushed", "submodule commits not pushed")),
+            (strandedPointers, plural(strandedPointers, "submodule commit not pushed", "submodule commits not pushed")),
             (detached, "\(detached) detached"),
         ]
         if let first = blocked.first(where: { $0.0 > 0 }) { return Headline(level: .blocked, text: first.1) }
