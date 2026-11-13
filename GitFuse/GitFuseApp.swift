@@ -173,6 +173,9 @@ private struct AppCommands: Commands {
             Button("Sequences") { mainMode = .sequences }
                 .keyboardShortcut("4", modifiers: [.command, .control])
                 .disabled(mainMode == nil)
+            Button("Pull Requests") { mainMode = .pullRequests }
+                .keyboardShortcut("6", modifiers: [.command, .control])
+                .disabled(mainMode == nil)
             Divider()
             let logShown = commandLogVisible == true && session?.drawerTab == .commandLog
             Button(logShown ? "Hide Command Log" : "Show Command Log") {

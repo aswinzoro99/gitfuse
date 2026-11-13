@@ -1449,3 +1449,62 @@ a stash holds, and no shelf.
 2. ⌃⌘5: the shelf with its files and diffs → Unshelve… → Run: the files are back, the shelf is gone.
 3. Stash… (⌥⌘S) a repository, then in Stashes: look at its files, Apply… (stash stays), Pop… (stash goes).
 4. Shelve on one branch, check out another, Unshelve there.
+
+## Pull Requests, through the owner's gh (2026-11-13)
+
+Owner: "can we add a PR section where I can see all PRs associated with this repo?", then "can we add the login there
+itself". This reverses part of the old "No GitHub integration" rule; CLAUDE.md's scope decision is reworded.
+
+### Built
+- **Pull Requests view** (toolbar tab, ⌃⌘6, View › Pull Requests) for the repository the sidebar selects (the parent
+  for All repos): Open / Mine / All; each row shows state, title, number, author, branches, checks and review state.
+  The right side shows the description, each check, the commits and the changed files; Open in Browser; right-click
+  for Copy Link / Copy Branch Name.
+- **Reading** (`PullRequests/PullRequests.swift` in GitFuseCore): `git remote` + `git remote get-url` find
+  `owner/name` on github.com, then `gh pr list --repo … --json …` and `gh pr view <n> --repo … --json …`. They run
+  through the new `GitRunner.runNetworkTool` (class `network`, no shell, login-shell PATH, `GH_PROMPT_DISABLED=1`),
+  when the tab opens, the filter or repository changes, or on Reload. No polling.
+- **Checkout…** is a plan of plain git (not `gh pr checkout`): a branch of the repository → `git fetch <remote>
+  +refs/heads/<branch>:refs/remotes/<remote>/<branch>`, `git switch -c <branch> --track <remote>/<branch>` (or `switch` + `merge --ff-only` when it exists);
+  a fork's → `git fetch <remote> refs/pull/<n>/head:pr/<n>`, `git switch pr/<n>`. On the branch already: "Get New
+  Commits…" (fetch + `merge --ff-only`). Nothing is forced.
+- **Sign in / install inside GitFuse**: Sign In… runs `gh auth login --hostname github.com --git-protocol ssh
+  --skip-ssh-key --web` in the built-in Terminal (one-time code, browser); gh keeps the login in the Keychain and
+  the flags keep it from touching git's config or SSH keys. Without gh: Install in Terminal (`brew install gh`), or
+  a link to cli.github.com when Homebrew is missing. Both run in a new Terminal tab. Sign Out (the "…" menu) is
+  only typed; Return is the owner's. The list looks again (a few times) when GitFuse becomes active.
+- `GitRunner.runNetworkTool` only runs what's on `networkToolAllowList` (`gh pr list`, `gh pr view`).
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| How to reach GitHub | The owner's `gh` CLI, read-only. No token, API client or OAuth in GitFuse |
+| Which repositories | The selected one (one request), not all 78 at once |
+| First version's actions | View, Open in Browser, Checkout. No create / merge / comment |
+| Signed out vs. other failures | gh's exit code 4 = signed out; anything else shows gh's message verbatim |
+| CI checks | Shown (one icon per PR, each check in the details); a re-run check counts by its newest run |
+| Sign Out | In the tab's "…" menu, not in Settings (it needs the project's Terminal) |
+
+### Verified
+- 239 core tests (13 new in `PullRequestTests`: remote URL forms, decoding list and details, a stand-in `gh` script
+  for ready / missing / signed out / failure / unreadable, the checkout plans' exact commands, and both checkout
+  plans run against a local remote incl. following a new push, same-named jobs in two workflows, and `gh pr merge`
+  being refused outside a plan). Xcode scheme green. `/code-review` run; its 10 findings fixed.
+- A test copy with a stand-in `gh`: the list, badges and details render (dark mode).
+
+### Not verified
+- **Real GitHub and real `gh`**: gh isn't installed on this Mac. The `gh auth login` flags, real JSON and the
+  Install / Sign In buttons' round trip are from gh's documentation, not from a run.
+- Real clicks: the plan card from Checkout…, context menus, the "…" menu.
+
+### Known issues / later
+- github.com only: GitHub Enterprise hosts and SSH host aliases (`github-work:owner/repo`) show "Not on GitHub".
+- Uses `origin` (or the first remote); a fork workflow whose PRs live on `upstream` isn't handled.
+- Merged / closed pull requests can't be checked out; no diff of a PR's files in GitFuse (Open in Browser).
+- At the window's minimum width the fifth toolbar tab may push buttons into the overflow menu.
+
+### Manual checklist
+1. ⌃⌘6 in a GitHub project. Without gh: Install in Terminal, then Sign In… (code + browser); the list appears.
+2. Select a PR: description, checks, commits and files; Open in Browser.
+3. Checkout… → the card shows `git fetch` + `git switch`; Run. Then "Get New Commits…" on the same PR.
+4. Select a submodule in the sidebar: its own PRs. Command log shows every `gh` line.

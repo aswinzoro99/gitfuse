@@ -39,7 +39,7 @@ struct ProjectWindowRoot: View {
 
 /// What the main area shows.
 enum MainMode: String, CaseIterable, Identifiable {
-    case changes, history, branches, sequences, stashes
+    case changes, history, branches, sequences, stashes, pullRequests
 
     var id: String { rawValue }
 
@@ -50,12 +50,13 @@ enum MainMode: String, CaseIterable, Identifiable {
         case .branches: "Branch Board"
         case .sequences: "Sequences"
         case .stashes: "Stashes"
+        case .pullRequests: "Pull Requests"
         }
     }
 
     /// The toolbar's tabs. Branches live in History's list and the toolbar's branch popup; the drag-and-drop board is
     /// in Branch › Branch Board.
-    static let toolbarModes: [MainMode] = [.changes, .history, .stashes, .sequences]
+    static let toolbarModes: [MainMode] = [.changes, .history, .stashes, .sequences, .pullRequests]
 }
 
 struct ProjectWindow: View {
@@ -79,6 +80,7 @@ struct ProjectWindow: View {
                         case .branches: BranchesWorkspace(session: session)
                         case .sequences: SequencesWorkspace(session: session)
                         case .stashes: StashWorkspace(session: session)
+                        case .pullRequests: PullRequestWorkspace(session: session)
                         }
                     }
                     // Bottom right, clear of the commit box under the changes list.
@@ -141,7 +143,7 @@ struct ProjectWindow: View {
                     if mainMode == .branches { Text(MainMode.branches.title).tag(MainMode.branches) }
                 }
                 .pickerStyle(.segmented)
-                .help("Changes ⌃⌘1 · History ⌃⌘2 · Stashes and shelves ⌃⌘5 · Sequences ⌃⌘4")
+                .help("Changes ⌃⌘1 · History ⌃⌘2 · Stashes and shelves ⌃⌘5 · Sequences ⌃⌘4 · Pull requests ⌃⌘6")
             }
             ToolbarItemGroup(placement: .automatic) {
                 SyncToolbarButtons(session: session)
