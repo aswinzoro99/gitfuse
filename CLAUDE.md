@@ -35,9 +35,13 @@ It is built for the owner's personal daily use first; monetization and public re
 ### Scope decisions
 
 - GitFuse works on **local folders**: the owner opens a project folder (picker, drag-and-drop, recents).
-- **No GitHub integration**: no GitHub account, API, OAuth/device flow, branch-rule checks, PRs or CI status.
-  Remotes are reached only through the git binary, using the owner's existing SSH/credential setup.
-  Design board 9c (GitHub connection) and the GitHub rows in boards 9/9d are out of scope.
+- **GitHub only through the owner's `gh` CLI, read-only**: the Pull Requests view runs `gh pr list` / `gh pr view`
+  (class `network`, via `GitRunner.runNetworkTool`, shown in the Command log) for github.com remotes. GitFuse itself
+  has no GitHub account, token, API client or OAuth flow: Sign In / Sign Out / Install run `gh auth login`,
+  `gh auth logout`, `brew install gh` in the built-in Terminal and `gh` keeps the login. Nothing GitFuse runs through
+  `gh` may write to GitHub (no creating, merging or commenting on PRs, no branch-rule checks) without asking first.
+  Checking a PR out is plain git from a plan. Git remotes are still reached only through the git binary, using the
+  owner's existing SSH/credential setup. Design board 9c (GitHub connection) stays out of scope.
 - A plain `git clone <url>` may be offered (a Phase 1 question) because it is just git.
 
 ## Tech stack (decided in Phase 0)
@@ -76,7 +80,7 @@ It is built for the owner's personal daily use first; monetization and public re
   [--env GITFUSE_DEBUG_SELECT=<project>:<repo path>] [--env GITFUSE_DEBUG_HIDE_LOG=1] [--env GITFUSE_DEBUG_TERMINAL=<command>]
   [--env GITFUSE_DEBUG_SELECT_CHANGE=<project>:<repo>:<file or pointer/<path>> [--env GITFUSE_DEBUG_STAGE_SELECTED=1]]
   [--env GITFUSE_DEBUG_SHOW_DISCARD=<project>[:<filter>]] [--env GITFUSE_DEBUG_COMMIT=<project>:<message> [--env GITFUSE_DEBUG_COMMIT_RUN=<branch>]]
-  [--env GITFUSE_DEBUG_SYNC=<project>:pull|push|sync|update|setup[:run] (push:review opens the push review; GITFUSE_DEBUG_PUSH_SUBMODULE=1 selects its first submodule)] [--env GITFUSE_DEBUG_MODE=changes|history|branches|sequences]
+  [--env GITFUSE_DEBUG_SYNC=<project>:pull|push|sync|update|setup[:run] (push:review opens the push review; GITFUSE_DEBUG_PUSH_SUBMODULE=1 selects its first submodule)] [--env GITFUSE_DEBUG_MODE=changes|history|branches|sequences|stashes|pullRequests (with a stand-in `gh` first on `--env PATH=`)] [--env GITFUSE_DEBUG_SHELVE=<project>:<name>[:run|:unshelve]]
   [--env GITFUSE_DEBUG_HISTORY_SELECT=<n> [--env GITFUSE_DEBUG_HISTORY_POINTER=1 (opens its first moved submodule)]] [--env GITFUSE_DEBUG_BRANCH_MERGE=<branch>] [--env GITFUSE_DEBUG_BRANCH_POPOVER=<project>] [--env GITFUSE_DEBUG_PREFILL=<project>]
   [--env GITFUSE_DEBUG_REF_SHEET=<project>:<repo>:reset|checkout|tag|edit|rename|compare|worktree|newbranch|revert|undo|rebase|squash|drop|switch[:<revision>][:continue|:run]]
   [--env GITFUSE_DEBUG_MENU_BAR=1 (hosts the menu bar popover in a window)] [--env GITFUSE_DEBUG_WHATS_NEW=<project>] [--env GITFUSE_DEBUG_FAILURE_HELP=1 (opens the first "Why did this fail?" popover)] [--env GITFUSE_DEBUG_QUICK_RUN=<project>] [--env GITFUSE_DEBUG_UNDO=<project>] [--env GITFUSE_DEBUG_SETTINGS=1] [--env GITFUSE_DEBUG_PROJECT_SETTINGS=<project>] [--env GITFUSE_DEBUG_SEQUENCE=<project>:<sequence>[:<var>=<value>][:run]]

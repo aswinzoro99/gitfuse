@@ -83,6 +83,55 @@ public actor GitRunner {
                              onOutput: onOutput)
     }
 
+    /// Where `program` is on the login shell's PATH (the PATH git and plan tools get), or nil.
+    public nonisolated func findTool(_ program: String) -> URL? {
+        ExecutableSearch.find(program, path: installation.environment["PATH"])
+    }
+
+    /// The only commands `runNetworkTool` runs: program plus the first arguments. They read and never write.
+    public static let networkToolAllowList: [[String]] = [["gh", "pr", "list"], ["gh", "pr", "view"]]
+
+    /// Runs a program other than git that only reads from a remote service (`gh pr list`): no shell, the login shell's
+    /// environment, recorded like a git command of class `network`. Anything not on `networkToolAllowList` is refused
+    /// (and recorded), so nothing that writes to a service can run outside a plan.
+    public func runNetworkTool(
+        _ tool: ToolCommand, in directory: URL, repository: String, action: ActionContext,
+        environment: [String: String] = [:], timeout: Duration? = .seconds(60), acceptedExitCodes: Set<Int32> = [0]
+    ) async -> CommandResult {
+        let words = [tool.program] + tool.arguments
+        guard Self.networkToolAllowList.contains(where: { words.starts(with: $0) }) else {
+            return await RecordedExecution.notRun(
+                arguments: tool.arguments, executable: URL(filePath: tool.program), displayExecutable: tool.program,
+                directory: directory, repository: repository, commandClass: .historyOrRemote,
+                status: .refused("Not one of the read-only commands GitFuse runs directly."), action: action
+            )
+        }
+        guard let executable = findTool(tool.program),
+              FileManager.default.isExecutableFile(atPath: executable.path)
+        else {
+            return await RecordedExecution.notRun(
+                arguments: tool.arguments, executable: URL(filePath: tool.program), displayExecutable: tool.program,
+                directory: directory, repository: repository, commandClass: .network,
+                status: .failedToLaunch("\(tool.program) wasn't found on your login shell's PATH (\(installation.environment["PATH"] ?? "empty"))."), action: action
+            )
+        }
+        guard await limiter.acquire() else {
+            return await RecordedExecution.notRun(
+                arguments: tool.arguments, executable: executable, displayExecutable: tool.program, directory: directory,
+                repository: repository, commandClass: .network, status: .cancelled, action: action
+            )
+        }
+        let spec = ProcessSpec(executable: executable, arguments: tool.arguments, directory: directory,
+                               environment: installation.environment.merging(environment) { _, new in new },
+                               timeout: timeout, terminationGrace: terminationGrace)
+        let result = await RecordedExecution.run(
+            spec, displayExecutable: tool.program, repository: repository, commandClass: .network,
+            environment: environment, action: action, acceptedExitCodes: acceptedExitCodes
+        )
+        await limiter.release()
+        return result
+    }
+
     /// `["-C", repository] + arguments`, or just `arguments` for the root repository (empty path).
     public nonisolated static func arguments(inRepository repository: String, _ arguments: [String]) -> [String] {
         repository.isEmpty ? arguments : ["-C", repository] + arguments

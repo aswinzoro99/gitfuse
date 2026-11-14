@@ -269,7 +269,6 @@ struct StashSheet: View {
     @State private var message = ""
     @State private var includeUntracked = true
     @State private var selected: Set<String> = []
-    @State private var stashes: [String: [StashEntry]] = [:]
 
     private var dirty: [String] {
         session.graph?.initialized.map(\.path).filter { session.status?.statuses[$0]?.isClean == false } ?? []
@@ -303,35 +302,12 @@ struct StashSheet: View {
                     }
                 }
             }
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Stashes").font(.subheadline.weight(.semibold))
-                let all = stashes.sorted { $0.key < $1.key }.filter { !$0.value.isEmpty }
-                if all.isEmpty { Text("No stashes.").foregroundStyle(.secondary) }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(all, id: \.key) { path, entries in
-                            Text(path.isEmpty ? session.name : path).font(.callout.weight(.semibold))
-                            ForEach(entries) { entry in
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(entry.title).lineLimit(1)
-                                        Text("\(entry.reference) · \(entry.date.formatted(.relative(presentation: .named)))")
-                                            .font(.subheadline).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Button("Apply") { open(Stasher.plan(.apply, entry, repository: path, root: session.root, name: name(path)), "Keeps the stash.") }
-                                    Button("Pop") { open(Stasher.plan(.pop, entry, repository: path, root: session.root, name: name(path)), "Removes the stash once applied.") }
-                                    Button("Drop…") { open(Stasher.plan(.drop, entry, repository: path, root: session.root, name: name(path)), "Deletes the stash.") }
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-                    }
-                }
-                .frame(maxHeight: 220)
-            }
             HStack {
+                Button("Show Stashes and Shelves") {
+                    close()
+                    session.requestedMode = .stashes
+                }
+                .buttonStyle(.link)
                 Spacer()
                 Button("Close", action: close).keyboardShortcut(.cancelAction)
             }
@@ -339,26 +315,15 @@ struct StashSheet: View {
         .padding(20)
         .frame(width: 560)
         .onAppear { selected = Set(dirty) }
-        .task { await loadStashes() }
     }
-
-    private func name(_ path: String) -> String { path.isEmpty ? session.name : path }
 
     private func open(_ plan: Plan, _ summary: String) {
         close()
         Task {
             try? await Task.sleep(for: .milliseconds(300))
-            session.actionPlan = ActionPlan(plan: plan, summary: summary, session: session)
+            let model = ActionPlan(plan: plan, summary: summary, session: session)
+            model.onFinish = { [weak session] _ in session?.savedRevision += 1 }
+            session.actionPlan = model
         }
-    }
-
-    private func loadStashes() async {
-        guard let runner = session.appModelRunner, let graph = session.graph else { return }
-        var result: [String: [StashEntry]] = [:]
-        for node in graph.initialized {
-            result[node.path] = await Stasher.list(repository: node.path, root: session.root, runner: runner,
-                                                   action: ActionContext(.background("List stashes"), recorder: session.log))
-        }
-        stashes = result
     }
 }

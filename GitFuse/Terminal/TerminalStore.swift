@@ -145,6 +145,16 @@ final class TerminalStore {
         selectedID = nil
     }
 
+    /// Runs `command` in a new terminal in `directory` (types it and presses Return). Always a new tab, so it can't
+    /// land in a program or a half-typed line in an existing one.
+    func run(_ command: String, in directory: URL, name: String, environment: [String: String]) {
+        let tab = newTab(in: directory, name: name, environment: environment)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            tab.type(command + "\n")
+        }
+    }
+
     /// Types `text` into a terminal that started in `directory` (a new one if none did), without pressing Return.
     func type(_ text: String, in directory: URL, name: String, environment: [String: String]) {
         let target = FilePaths.canonical(directory).path

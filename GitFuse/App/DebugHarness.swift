@@ -306,6 +306,31 @@ struct ProjectDebugHooks: ViewModifier {
                     }
                 }
             }
+            // GITFUSE_DEBUG_SHELVE=<project>:<name>[:run|:unshelve] shelves what the Changes list shows under that name
+            // (opens the plan card; :run presses Run; :unshelve then also unshelves it again).
+            let shelve = (ProcessInfo.processInfo.environment["GITFUSE_DEBUG_SHELVE"] ?? "").split(separator: ":").map(String.init)
+            if shelve.count >= 2, shelve[0] == session.name {
+                Task {
+                    for _ in 0..<80 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    try? await Task.sleep(for: .seconds(1))
+                    session.requestShelve(session.visibleChangeRows)
+                    guard let request = session.shelveRequest else { return }
+                    session.shelveRequest = nil
+                    try? await Task.sleep(for: .milliseconds(600))
+                    session.shelve(request, name: shelve[1])
+                    guard shelve.count > 2 else { return }
+                    try? await Task.sleep(for: .seconds(2))
+                    await session.actionPlan?.run()
+                    try? await Task.sleep(for: .seconds(1))
+                    session.actionPlan = nil
+                    mainMode = .stashes
+                    guard shelve[2] == "unshelve", let shelf = session.shelfStore.list().first else { return }
+                    try? await Task.sleep(for: .seconds(4))
+                    session.unshelve(shelf, removeAfterwards: true)
+                    try? await Task.sleep(for: .seconds(2))
+                    await session.actionPlan?.run()
+                }
+            }
             if ProcessInfo.processInfo.environment["GITFUSE_DEBUG_PROJECT_SETTINGS"] == session.name {
                 // GITFUSE_DEBUG_PROJECT_SETTINGS=<project> opens Project Settings (view only).
                 for _ in 0..<50 where session.status?.refreshedAt == nil { try? await Task.sleep(for: .milliseconds(100)) }

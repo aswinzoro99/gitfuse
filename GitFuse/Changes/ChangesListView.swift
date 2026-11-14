@@ -55,7 +55,7 @@ struct ChangesListView: View {
                     Image(systemName: "tray.and.arrow.down")
                 }
                 .buttonStyle(.borderless)
-                .help("Stash changes, or bring a stash back (⌥⌘S)")
+                .help("Stash changes (⌥⌘S). Stashes and shelves are under Stashes (⌃⌘5)")
                 .accessibilityLabel("Stash")
                 if !sections.isEmpty {
                     Button(collapsed.isEmpty ? "Collapse all" : "Expand all") {
@@ -122,6 +122,10 @@ struct ChangesListView: View {
                     }
                     .contextMenu {
                         let files = section.fileCount
+                        Button("Shelve \(files == 1 ? "1 Change" : "\(files) Changes") in \(section.name)…") {
+                            session.requestShelve(section.rows)
+                        }
+                        .disabled(files == 0)
                         Button("Discard \(files == 1 ? "1 Change" : "\(files) Changes") in \(section.name)…") {
                             session.requestDiscardAll(in: section)
                         }
@@ -158,6 +162,8 @@ struct ChangesListView: View {
         Button(targets.count == 1 ? "Unstage" : "Unstage \(targets.count) Changes") { session.setStaged(targets, staged: false) }
             .disabled(stageable.allSatisfy { $0.checkState == .unchecked })
         Divider()
+        Button(targets.count == 1 ? "Shelve…" : "Shelve \(targets.count) Changes…") { session.requestShelve(targets) }
+            .disabled(!targets.contains { $0.file != nil })
         Button("Discard Changes…") { requestDiscard(targets) }
             .disabled(!targets.contains { $0.file != nil })
         Divider()

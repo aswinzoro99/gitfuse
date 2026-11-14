@@ -1393,3 +1393,118 @@ Code: `NoticeBanner` and `PassedChecks` replace three copies of the banner layou
 - One contextual toolbar button (Fetch → Pull ↓N → Push ↑N) instead of three, as GitHub Desktop has.
 - Selecting the first change automatically so a diff shows at once.
 - The overview's submodule line still uses short labels ("behind parent", "new commits").
+
+## Stashes and shelves, like Android Studio (2026-11-12)
+
+Owner: "implement stash and shelf features; I should be able to see and pop, apply stashes, shelves also like
+Android Studio." Stash existed as a sheet (create, and Apply / Pop / Drop by title only); there was no way to see what
+a stash holds, and no shelf.
+
+### Built
+- **Stashes view** (toolbar tab "Stashes", ⌃⌘5, View › Stashes and Shelves): every repository's stashes and the
+  project's shelves on the left; the selected one's files and each file's diff on the right (unified or side by
+  side). Stash: Apply… / Pop… / Drop…. Shelf: Unshelve… (bring back, then the shelf goes to the Trash) / Apply and
+  Keep… / Delete… (to the Trash) / Show Patch Files in Finder. Same actions on right-click. Follows stashes made in
+  the Terminal.
+- **Shelf** (`Shelf/Shelf.swift` in GitFuseCore): changes saved as patch files in
+  `~/Library/Application Support/GitFuse/shelves/<project>/<id>/` (`1.patch`… + `shelf.json`). One shelf can hold
+  any files from several repositories under one name, and it isn't tied to a branch or a repository's stash list.
+  git writes and applies every patch:
+  - Shelve, per repository: `git add -- <files>` → `git diff --cached --binary --no-renames --output=<patch> -- <files>`
+    → `git apply --reverse --index <patch>`. The last step removes exactly what the patch holds and fails as a whole
+    otherwise, so nothing outside the shelf can be lost and no destructive command is needed.
+  - Unshelve: `git apply <patch>` (working files, not staged, all or nothing). If it doesn't fit, the card offers
+    **Merge Instead…** (`git apply --3way`; conflicts are resolved in Changes).
+- **Shelve…**: right-click files or a repository's header in Changes, Repository › Shelve Changes… (⇧⌥⌘S, what the
+  list shows), or the Stashes view's button. A small sheet asks for the name (pre-filled from the commit box), then the
+  plan card shows the commands.
+- The Stash sheet (⌥⌘S) now only creates stashes; the list lives in the Stashes view.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| One tab or two | One "Stashes" tab with both (Android Studio's combined option) |
+| Where shelves live | GitFuse's Application Support folder, never in the repo (Android Studio uses `.idea/shelf`) |
+| What a shelf can hold | Changed and new files. Not submodule commits, not conflicted files |
+| After unshelving | Unshelve removes the shelf (to the Trash); Apply and Keep keeps it |
+| Unshelved changes | Not staged (as Android Studio); the 3-way merge stages what merges cleanly (git does) |
+| Reading a stash | `git diff <stash>^1 <stash>` + `git show <stash>^3` (new files). **Not** `git stash show --patch`: with `--src-prefix`/`--dst-prefix`, Apple Git 2.54 prints paths with stray bytes in front (seen 11 times in 40 runs) |
+
+### Verified
+- 226 core tests (4 new in `ShelfTests`: shelve some files incl. a staged+edited file, a new file, a deleted file with
+  a space in its path, while another edit stays; unshelve; refusal onto a changed file and the 3-way merge; a run
+  that stops keeps the repositories that finished; a stash's files). Xcode scheme green.
+- Test copies on the fixtures: shelved 5 files in 3 repositories and unshelved them (git status identical to before,
+  shelf gone); the view with a shelf and a stash; the playground's two stashes with their diffs.
+
+### Not verified
+- Real clicks: context menus, the name sheet, Delete's confirmation, Merge Instead….
+
+### Known issues / later
+- No "unstash as new branch" (`git stash branch`), no stashing only some files, no shelving single hunks.
+- A shelf's repository that no longer exists in the project makes Unshelve stop at that step.
+
+### Manual checklist
+1. Changes: select two files → right-click → Shelve 2 Changes… → name → Run. They leave the list.
+2. ⌃⌘5: the shelf with its files and diffs → Unshelve… → Run: the files are back, the shelf is gone.
+3. Stash… (⌥⌘S) a repository, then in Stashes: look at its files, Apply… (stash stays), Pop… (stash goes).
+4. Shelve on one branch, check out another, Unshelve there.
+
+## Pull Requests, through the owner's gh (2026-11-13)
+
+Owner: "can we add a PR section where I can see all PRs associated with this repo?", then "can we add the login there
+itself". This reverses part of the old "No GitHub integration" rule; CLAUDE.md's scope decision is reworded.
+
+### Built
+- **Pull Requests view** (toolbar tab, ⌃⌘6, View › Pull Requests) for the repository the sidebar selects (the parent
+  for All repos): Open / Mine / All; each row shows state, title, number, author, branches, checks and review state.
+  The right side shows the description, each check, the commits and the changed files; Open in Browser; right-click
+  for Copy Link / Copy Branch Name.
+- **Reading** (`PullRequests/PullRequests.swift` in GitFuseCore): `git remote` + `git remote get-url` find
+  `owner/name` on github.com, then `gh pr list --repo … --json …` and `gh pr view <n> --repo … --json …`. They run
+  through the new `GitRunner.runNetworkTool` (class `network`, no shell, login-shell PATH, `GH_PROMPT_DISABLED=1`),
+  when the tab opens, the filter or repository changes, or on Reload. No polling.
+- **Checkout…** is a plan of plain git (not `gh pr checkout`): a branch of the repository → `git fetch <remote>
+  +refs/heads/<branch>:refs/remotes/<remote>/<branch>`, `git switch -c <branch> --track <remote>/<branch>` (or `switch` + `merge --ff-only` when it exists);
+  a fork's → `git fetch <remote> refs/pull/<n>/head:pr/<n>`, `git switch pr/<n>`. On the branch already: "Get New
+  Commits…" (fetch + `merge --ff-only`). Nothing is forced.
+- **Sign in / install inside GitFuse**: Sign In… runs `gh auth login --hostname github.com --git-protocol ssh
+  --skip-ssh-key --web` in the built-in Terminal (one-time code, browser); gh keeps the login in the Keychain and
+  the flags keep it from touching git's config or SSH keys. Without gh: Install in Terminal (`brew install gh`), or
+  a link to cli.github.com when Homebrew is missing. Both run in a new Terminal tab. Sign Out (the "…" menu) is
+  only typed; Return is the owner's. The list looks again (a few times) when GitFuse becomes active.
+- `GitRunner.runNetworkTool` only runs what's on `networkToolAllowList` (`gh pr list`, `gh pr view`).
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| How to reach GitHub | The owner's `gh` CLI, read-only. No token, API client or OAuth in GitFuse |
+| Which repositories | The selected one (one request), not all 78 at once |
+| First version's actions | View, Open in Browser, Checkout. No create / merge / comment |
+| Signed out vs. other failures | gh's exit code 4 = signed out; anything else shows gh's message verbatim |
+| CI checks | Shown (one icon per PR, each check in the details); a re-run check counts by its newest run |
+| Sign Out | In the tab's "…" menu, not in Settings (it needs the project's Terminal) |
+
+### Verified
+- 239 core tests (13 new in `PullRequestTests`: remote URL forms, decoding list and details, a stand-in `gh` script
+  for ready / missing / signed out / failure / unreadable, the checkout plans' exact commands, and both checkout
+  plans run against a local remote incl. following a new push, same-named jobs in two workflows, and `gh pr merge`
+  being refused outside a plan). Xcode scheme green. `/code-review` run; its 10 findings fixed.
+- A test copy with a stand-in `gh`: the list, badges and details render (dark mode).
+
+### Not verified
+- **Real GitHub and real `gh`**: gh isn't installed on this Mac. The `gh auth login` flags, real JSON and the
+  Install / Sign In buttons' round trip are from gh's documentation, not from a run.
+- Real clicks: the plan card from Checkout…, context menus, the "…" menu.
+
+### Known issues / later
+- github.com only: GitHub Enterprise hosts and SSH host aliases (`github-work:owner/repo`) show "Not on GitHub".
+- Uses `origin` (or the first remote); a fork workflow whose PRs live on `upstream` isn't handled.
+- Merged / closed pull requests can't be checked out; no diff of a PR's files in GitFuse (Open in Browser).
+- At the window's minimum width the fifth toolbar tab may push buttons into the overflow menu.
+
+### Manual checklist
+1. ⌃⌘6 in a GitHub project. Without gh: Install in Terminal, then Sign In… (code + browser); the list appears.
+2. Select a PR: description, checks, commits and files; Open in Browser.
+3. Checkout… → the card shows `git fetch` + `git switch`; Run. Then "Get New Commits…" on the same PR.
+4. Select a submodule in the sidebar: its own PRs. Command log shows every `gh` line.
